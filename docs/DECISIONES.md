@@ -43,6 +43,13 @@ Cada decisión importante con su motivo y alternativas. Las de **negocio** está
 ### T11. Lectura de QR: `BarcodeDetector` nativo con alternativa `jsQR`, y soporte de lector USB
 - Los lectores USB funcionan como teclado: la pantalla de acceso mantiene un campo con foco que recibe el código y Enter.
 
+### T12. `cacheComponents` desactivado (render por request)
+- **Por qué:** todas las pantallas del panel y del portal dependen de la sesión y de datos que cambian a cada momento (pagos, accesos). No hay contenido estático para prerenderizar, y Cache Components obliga a envolver toda lectura de sesión en `<Suspense>`. Desactivarlo simplifica y evita errores.
+- **Migración futura:** Next anuncia que en la próxima versión mayor será obligatorio. El cambio será agregar límites `<Suspense>` en los layouts (`admin`, `socio`, `plataforma`); los servicios no cambian.
+
+### T13. Server Actions como API interna
+- Formularios con Server Actions (`useActionState`) que llaman a los servicios de `src/server/modules`. Cada acción valida sesión y permiso en el servidor. Las acciones aceptan hasta 6 MB para subir fotos.
+
 ---
 
 ## De negocio — [REVISAR]

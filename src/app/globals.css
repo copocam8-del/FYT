@@ -1,26 +1,99 @@
 @import "tailwindcss";
 
+/*
+ * Tema de FYT. El color de acento sale de variables CSS:
+ * - por defecto, el celeste flúor de la marca (src/config/brand.ts);
+ * - en el panel y el portal de cada gimnasio, el color que ese gimnasio configuró
+ *   (se inyecta en el layout, así nunca afecta a otro gimnasio).
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --accent: #00e5ff;
+  --accent-fg: #00141a;
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --ink: #0a0a0a;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-ink: var(--ink);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-display), var(--font-geist-sans), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+}
+
+/* Foco visible y consistente para teclado */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Números tabulares en importes y tablas */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tablas responsive: en celular cada fila se convierte en tarjeta (ver components/ui/table.tsx) */
+@media (max-width: 767px) {
+  .rtable thead {
+    display: none;
+  }
+  .rtable,
+  .rtable tbody,
+  .rtable tr,
+  .rtable td {
+    display: block;
+    width: 100%;
+  }
+  .rtable tr {
+    border: 1px solid var(--color-zinc-200);
+    border-radius: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.625rem;
+    background: white;
+  }
+  .rtable td {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.25rem 0 !important;
+    border: 0 !important;
+    text-align: right;
+  }
+  .rtable td[data-label]::before {
+    content: attr(data-label);
+    color: var(--color-zinc-500);
+    font-size: 0.75rem;
+    text-align: left;
+    flex-shrink: 0;
+  }
+  .rtable td.rtable-main {
+    font-weight: 600;
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .rtable td.rtable-main::before {
+    content: none;
+  }
+}
+
+/* Escáner de QR */
+@keyframes scanline {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
 }
