@@ -74,7 +74,7 @@ erDiagram
 
 | Entidad | Para qué | Reglas |
 |---|---|---|
-| `Member` | Ficha del socio | DNI único por gimnasio. `number` correlativo. `qrToken` aleatorio para el QR personal (se puede regenerar si pierde la credencial). `status` ACTIVE/INACTIVE: **nunca se borra**. `userId`/`portalStatus` para el portal. |
+| `Member` | Ficha del socio | DNI único por gimnasio. `number` correlativo. `qrToken` aleatorio: es la clave de la credencial impresa y entra en la firma del QR dinámico, así que regenerarlo invalida todo. `lastQrWindow`: última ventana de QR dinámico aceptada (anti-reutilización). `status` ACTIVE/INACTIVE: **nunca se borra**. `userId`/`portalStatus` para el portal. |
 | `MemberPhoto` | Historial de fotos | `Member.photoId` apunta a la actual; las anteriores quedan. |
 | `StoredFile` | Archivo guardado | Fotos y documentos. Se sirven solo por `/api/files/[id]` con control de acceso. |
 | `MemberStatusChange` | Historial de bajas y reactivaciones | Con motivo y usuario. |
@@ -83,7 +83,7 @@ erDiagram
 
 | Entidad | Para qué | Reglas |
 |---|---|---|
-| `Plan` | Plan configurable | Precio, duración (días/semanas/meses), tolerancia de pago (`graceDays`), recargo por mora sugerido, regla de acceso por deuda propia (opcional), condiciones, `isTrial`. |
+| `Plan` | Plan configurable | Precio, duración (días/semanas/meses), tolerancia de pago (`graceDays`; null = la general del gimnasio), recargo por mora, condiciones, `isTrial`. |
 | `Membership` | Período contratado por un socio | Guarda el **precio del momento** (si el plan cambia de precio, no altera lo ya contratado). Renovar = nueva membresía que empieza al día siguiente del vencimiento anterior. |
 | `MembershipFreeze` | Congelamiento | Suma días al vencimiento; queda el registro con motivo. |
 | `Charge` | Cargo en cuenta corriente | Cuota, venta, recargo, invitado u otro. `paidAmount` y `status` (PENDING/PARTIAL/PAID/VOIDED) se recalculan desde las imputaciones. |
@@ -146,3 +146,14 @@ Se agregan con migraciones nuevas, siguiendo las mismas convenciones:
 | Alertas | `AlertRule` (configuración por gimnasio). Las alertas se calculan desde los datos; solo se guarda si fueron vistas/descartadas (`AlertDismissal`). |
 | Evolución física | `BodyMeasurement` (peso, medidas, fecha, quién). |
 | Sucursales (2.ª etapa) | `Branch`; `branchId` opcional en `CashSession`, `AccessLog`, `Employee`, `Equipment`. |
+
+## Cambios de la ronda 1 de revisión (migración `20261204030000_revision_decisiones_1`)
+
+| Modelo | Cambio |
+|---|---|
+| `TenantSettings` | `debtBlockAfterDays` (días de deuda tolerados, 10), `frozenAccessPolicy` (DENY), `defaultGraceDays` (0), `autoLateFee` (false), `qrBiometricRequired` (true), `printedCredentialEnabled` (false), `lastJobsRunAt`. Se quitó `debtAccessPolicy`. |
+| `Plan` | `graceDays` opcional; se quitó `debtAccessPolicy`. |
+| `Charge` | `lateFeeOfChargeId`: el recargo apunta a la cuota que lo originó. Único por gimnasio: como máximo un recargo por cuota. |
+| `Member` | `lastQrWindow`. |
+| `WebAuthnCredential` (global) | Llaves de acceso (huella / Face ID) de cada usuario: `credentialId`, clave pública, contador, transportes. |
+| `Session` | `webauthnChallenge`, `webauthnChallengeAt`: desafío WebAuthn en curso (un solo uso, 5 minutos). |

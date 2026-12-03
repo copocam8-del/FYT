@@ -8,11 +8,32 @@ Plataforma SaaS multitenant para gimnasios: **panel administrativo** responsive,
 
 Está construido todo el **MVP (Fase 1)** de [`docs/PLAN_FASES.md`](docs/PLAN_FASES.md). Se verificó así:
 
-- **85 tests automáticos** pasan.
+- **115 tests automáticos** pasan (incluye los de la ronda 1 de revisión de decisiones).
 - El proyecto compila para producción.
 - El lint pasa sin errores.
 - Todas las pantallas se probaron en un navegador real, en celular y en desktop, con los datos de ejemplo.
 - Se probó el login real: dueño, socio con dos gimnasios y contraseña incorrecta.
+
+### Ronda 1 de revisión de decisiones (aplicada)
+Todos los cambios de [`docs/REVISION_DECISIONES_1.md`](docs/REVISION_DECISIONES_1.md) están hechos y con tests. El detalle de cada uno está en [`docs/DECISIONES.md`](docs/DECISIONES.md), marcado **[CONFIRMADA]**.
+
+- **Deuda (N1):**
+  - se toleran X días de deuda vencida (por defecto 10) con advertencia; después se bloquea el ingreso por QR;
+  - al pagar se habilita solo;
+  - se puede permitir un ingreso por excepción, que queda auditado.
+- **Tolerancia para pagar (N2):** general del gimnasio y opcional por plan.
+- **Recargo por mora automático (N3):** opcional, una sola vez por cuota, auditado. Nunca lo genera una asistencia.
+- **Congelados (N7):** permitir / advertir / bloquear (por defecto bloquea). El portal dice "congelada hasta [fecha]".
+- **Totales financieros (N9):**
+  - nuevo permiso "Ver totales financieros";
+  - el Administrador no lo tiene por defecto;
+  - se oculta en pantalla y se bloquea en el servidor.
+- **Foto (N12):** el socio la ve pero no la puede cambiar.
+- **QR dinámico (N14):**
+  - cambia cada 30 s sin que se note;
+  - se muestra después de huella / Face ID (o contraseña);
+  - recepción rechaza códigos vencidos, alterados o repetidos;
+  - la credencial impresa es opcional.
 
 ### Base técnica
 - **Multitenant con aislamiento real**, en tres capas:
@@ -38,12 +59,12 @@ Está construido todo el **MVP (Fase 1)** de [`docs/PLAN_FASES.md`](docs/PLAN_FA
 | Sección | Qué hace |
 |---|---|
 | Inicio (dashboard) | Indicadores clicables, alertas, recaudación diaria, asistencia diaria y horarios pico |
-| Recepción | QR con cámara del celular o PC, lector USB, búsqueda por nombre o DNI, semáforo verde, amarillo o rojo con foto, estado y deuda, "permitir igual", personas adentro y capacidad |
-| Socios | Listado con filtros (deuda, por vencer, vencidos, nuevos, bajas). Ficha completa: foto obligatoria con cámara, membresías, cuenta corriente, asistencias, rutinas e historial. Credencial QR imprimible e invitación al portal |
+| Recepción | QR dinámico con cámara del celular o PC o con lector USB, búsqueda por nombre o DNI, semáforo verde, amarillo o rojo con foto, estado y deuda, "permitir igual" (auditado), personas adentro y capacidad |
+| Socios | Listado con filtros (deuda, por vencer, vencidos, nuevos, bajas). Ficha completa: foto obligatoria con cámara, membresías, cuenta corriente, asistencias, rutinas e historial. Invitación al portal y credencial impresa (si el gimnasio la habilita) |
 | Cobros | Pagos totales y parciales, saldo a favor, recibos imprimibles, anulaciones, filtros por período y medio, exportación a Excel |
 | Caja | Apertura, movimientos, cierre con arqueo e historial con diferencias |
 | Gastos | Por categoría, desde caja o no, con anulación |
-| Planes | Precio, duración, tolerancia, recargo y regla de acceso propia |
+| Planes | Precio, duración, tolerancia propia (o la general) y recargo por mora |
 | Rutinas | Editor por días, plantillas, biblioteca de ejercicios, historial e impresión |
 | Asistencias | Registro por período, ranking y socios que dejaron de venir (con WhatsApp) |
 | Personal | Empleados, acceso al panel por invitación, roles y permisos |
@@ -51,11 +72,11 @@ Está construido todo el **MVP (Fase 1)** de [`docs/PLAN_FASES.md`](docs/PLAN_FA
 | Auditoría | Quién hizo qué y cuándo |
 
 ### Portal del socio (mobile-first; en desktop queda angosto y centrado)
-- **Inicio**: credencial QR para entrar, estado, vencimiento, saldo, último ingreso y avisos.
+- **Inicio**: QR dinámico para entrar (con huella / Face ID), estado, vencimiento, saldo, último ingreso y avisos. Si está bloqueado por deuda, muestra cuánto debe.
 - **Membresía** actual e historial.
 - **Pagos**: cuotas pendientes y comprobantes.
 - **Rutina**, **visitas** y **avisos**.
-- **Cuenta**: datos del gimnasio, botón de WhatsApp y cambio de contraseña.
+- **Cuenta**: datos del gimnasio, botón de WhatsApp, cambio de contraseña y huella registrada.
 - El socio no puede modificar nada del gimnasio.
 
 ### Administración central (dueño del software)
@@ -123,12 +144,18 @@ npm run dev
 | `npm run check` | Typecheck + lint + tests (lo que se corre antes de cada commit) |
 | `npm run db:seed` | Vuelve a cargar los datos de ejemplo. **Borra todo lo que haya en la base de desarrollo** |
 | `npm run db:studio` | Abre un visor de la base de datos en el navegador |
-| `npm run build` y después `npm start` | Versión de producción (más rápida; necesaria para probar la instalación como app) |
+| `npm run build` y después `npm start` | Versión de producción (más rápida; necesaria para probar la instalación como app). Necesita `APP_SECRET` en `.env` |
+| `npm run jobs` | Corre las tareas periódicas (recargos automáticos por mora) en todos los gimnasios |
 
 ### Si algo falla
 - **"Can't reach database server"**: Docker Desktop no está abierto, o falta `docker compose up -d`.
 - **El puerto 3000 está ocupado**: `npm run dev -- -p 3001` y entrá a http://localhost:3001.
 - **La cámara no anda**: el navegador pide permiso la primera vez. Fuera de `localhost`, la cámara solo funciona con `https`.
+- **La huella / Face ID no aparece**:
+  - en la PC suele no haber lector, así que el portal ofrece "Usar mi contraseña";
+  - en el celular necesita `https` (o `localhost`);
+  - para probar sin huella, se desactiva en Configuración → Reglas y cobranza.
+- **"Falta APP_SECRET"** al correr `npm start`: agregá a `.env` una línea `APP_SECRET="..."` con 32 o más caracteres al azar (ver `.env.example`).
 - **Los emails**: todavía no se envían de verdad. El enlace de invitación aparece en pantalla para copiarlo y mandarlo por WhatsApp, y también en la consola donde corre `npm run dev`.
 
 ---
@@ -144,35 +171,19 @@ El detalle está en [`docs/PENDIENTES.md`](docs/PENDIENTES.md). Lo principal:
 5. **Fase 2**: notificaciones automáticas a socios (vencimientos, deudas, inactividad), centro de alertas, informes con PDF, comunicación, calendario e inventario.
 
 ### Siguiente paso recomendado
-1. **Revisá y confirmá las decisiones [REVISAR]** (lista abajo). Son reglas de negocio que cambian cómo se comporta el sistema en recepción y en cobros.
+1. **Probá los cambios de la ronda 1**, sobre todo el QR dinámico desde un celular real con `https`, y el bloqueo por deuda en recepción.
 2. Probalo con los usuarios de ejemplo, idealmente con alguien de recepción de un gimnasio real.
 3. Después: **email + publicación en un servidor de prueba** para que un gimnasio piloto lo use, y en paralelo arrancar la Fase 2 por las **notificaciones automáticas**, que es lo que más valor suma al día a día.
 
 ---
 
-## 4. Decisiones para revisar [REVISAR]
+## 4. Decisiones de negocio
 
-El detalle y las alternativas de cada una están en [`docs/DECISIONES.md`](docs/DECISIONES.md).
+La **ronda 1 de revisión ya está aplicada**: todas quedaron **[CONFIRMADA]** en [`docs/DECISIONES.md`](docs/DECISIONES.md), salvo estas dos, que siguen pendientes:
 
-| # | Decisión |
+| # | Pendiente |
 |---|---|
-| N1 | Socio con deuda vencida: **entra con advertencia** (amarillo). Membresía vencida: **no entra** (rojo). Configurable por gimnasio y por plan |
-| N2 | "Tolerancia" de un plan = días para pagar desde el inicio de la membresía |
-| N3 | El recargo por mora **no** se aplica solo: lo aplica el personal desde la ficha |
-| N4 | Al renovar, la nueva membresía arranca el día siguiente al vencimiento (si no venció) o hoy (si ya venció) |
-| N5 | Asignar un plan genera la deuda de la cuota; cobrarla es un paso aparte (en la misma pantalla) |
-| N6 | "Próximo a vencer" = 5 días antes (configurable) |
-| N7 | Socio con la membresía congelada: entra con advertencia |
-| N8 | Socio dado de baja: no entra al gimnasio ni al portal; conserva su historial y se puede reactivar |
-| N9 | El rol Administrador tiene todo menos administrar personal y ver la auditoría (reservados al Dueño) |
-| N10 | Cobrar en efectivo exige tener la caja abierta; los demás medios no |
-| N11 | La salida (si está activo el seguimiento) se registra escaneando de nuevo el QR |
-| N12 | El socio ve su propia foto en el portal (configurable) |
-| N13 | Un gimnasio por alta; las sucursales quedan para más adelante |
-| N14 | El socio entra mostrando su QR desde el portal (o la credencial impresa) |
-| N15 | "Socio inactivo" = tiene plan vigente y no vino en 30 días (configurable) |
-| N16 | El dashboard compara el mes en curso contra el mismo tramo del mes anterior |
-| N17 | Ganancia estimada = cobros − gastos cargados (no es un balance contable) |
-| N18 | Suspender un gimnasio desde la plataforma bloquea a todos sus usuarios sin borrar datos |
-| N19 | Textos legales provisorios: necesitan revisión de un abogado |
-| N20 | El socio no edita sus datos desde el portal: los pide en recepción |
+| N13 | Varios gimnasios o sucursales por dueño: última prioridad, cuando el resto esté pulido (ver `docs/PENDIENTES.md`) |
+| N19 | Textos legales: falta la revisión de un abogado |
+
+No quedan decisiones [REVISAR] abiertas. Una sola advertencia de la ronda 1: **la credencial impresa es un QR fijo**. Si alguien la fotocopia, puede usarla. Por eso viene desactivada y se recomienda solo para socios sin celular (detalle en N14).
