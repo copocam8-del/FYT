@@ -35,6 +35,16 @@ export type AuditAction =
   | "role.update"
   | "employee.create"
   | "employee.update"
+  | "employee.activate"
+  | "employee.deactivate"
+  | "employee.invite"
+  | "access.override"
+  | "tenant.create"
+  | "tenant.update"
+  | "tenant.suspend"
+  | "tenant.activate"
+  | "payment_method.update"
+  | "expense_category.update"
   | "settings.update"
   | "modules.update";
 

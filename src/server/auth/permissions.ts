@@ -105,3 +105,21 @@ export const DEFAULT_ROLES: readonly RoleTemplate[] = [
     ],
   },
 ];
+
+/**
+ * Permisos agrupados para el editor de roles. Solo se listan los de funcionalidades que EXISTEN hoy
+ * (regla 30: nada de funciones futuras visibles). Los permisos de módulos futuros siguen en el catálogo
+ * para que los roles por defecto ya los tengan cuando esos módulos se publiquen.
+ */
+export const PERMISSION_GROUPS: readonly { label: string; permissions: readonly Permission[] }[] = [
+  { label: "Socios", permissions: ["members.view", "members.manage", "members.photo", "members.portal"] },
+  { label: "Recepción", permissions: ["access.checkin", "access.correct"] },
+  { label: "Planes y membresías", permissions: ["plans.manage", "memberships.manage"] },
+  { label: "Cobros", permissions: ["payments.view", "payments.collect", "payments.void", "charges.manage"] },
+  { label: "Caja y gastos", permissions: ["cash.operate", "cash.view", "expenses.manage"] },
+  { label: "Finanzas e informes", permissions: ["finance.view", "reports.view"] },
+  { label: "Entrenamiento", permissions: ["routines.manage"] },
+  { label: "Administración", permissions: ["staff.manage", "settings.manage", "audit.view"] },
+];
+
+export const VISIBLE_PERMISSIONS = new Set<Permission>(PERMISSION_GROUPS.flatMap((g) => g.permissions));

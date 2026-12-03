@@ -360,7 +360,7 @@ export function InviteButton({ action, label }: { action: () => Promise<ActionSt
       {result?.status === "success" && result.data && (
         <Alert tone="success" title={result.message}>
           {result.data.emailSent ? (
-            "Se envió el email al socio."
+            "Se envió el email con el acceso."
           ) : (
             <>
               <p className="mb-2">El envío de emails no está configurado. Mandale este enlace por WhatsApp:</p>
