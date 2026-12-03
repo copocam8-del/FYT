@@ -1,0 +1,836 @@
+// FYT — esquema de base de datos.
+// Documentación: docs/MODELO_DATOS.md
+//
+// REGLA DE AISLAMIENTO: toda tabla de un gimnasio tiene `tenantId`, `@@unique([tenantId, id])`
+// y sus relaciones con otras tablas de gimnasio usan la clave compuesta (tenantId, xId).
+// Así PostgreSQL impide cruzar datos entre gimnasios aunque haya un error en el código.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────────────────────
+// Plataforma (global, sin tenant)
+// ─────────────────────────────────────────────────────────────
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ModuleKey {
+  MEMBERSHIP_FREEZE
+  EXIT_TRACKING
+  CAPACITY
+  INVENTORY
+  SUPPLIERS
+  SURVEYS
+  BODY_PROGRESS
+  CRM
+  GUESTS
+  TRIALS
+  EQUIPMENT
+  HR
+  DOCUMENTS
+  INCIDENTS
+}
+
+model Tenant {
+  id             String       @id @default(cuid())
+  slug           String       @unique
+  name           String
+  status         TenantStatus @default(ACTIVE)
+  enabledModules ModuleKey[]  @default([])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  settings         TenantSettings?
+  counters         TenantCounter[]
+  roles            Role[]
+  employees        Employee[]
+  members          Member[]
+  memberPhotos     MemberPhoto[]
+  memberStatus     MemberStatusChange[]
+  files            StoredFile[]
+  plans            Plan[]
+  memberships      Membership[]
+  freezes          MembershipFreeze[]
+  charges          Charge[]
+  payments         Payment[]
+  allocations      PaymentAllocation[]
+  paymentMethods   PaymentMethod[]
+  accessLogs       AccessLog[]
+  cashSessions     CashSession[]
+  cashMovements    CashMovement[]
+  expenseCats      ExpenseCategory[]
+  expenses         Expense[]
+  exercises        Exercise[]
+  routines         Routine[]
+  routineDays      RoutineDay[]
+  routineItems     RoutineItem[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  sessions         Session[]
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  passwordHash    String?
+  name            String
+  isPlatformAdmin Boolean   @default(false)
+  disabled        Boolean   @default(false)
+  termsAcceptedAt DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  sessions   Session[]
+  authTokens AuthToken[]
+  employees  Employee[]
+  members    Member[]
+}
+
+enum SessionContext {
+  STAFF
+  MEMBER
+  PLATFORM
+}
+
+model Session {
+  id         String          @id @default(cuid())
+  tokenHash  String          @unique
+  userId     String
+  context    SessionContext?
+  tenantId   String?
+  expiresAt  DateTime
+  createdAt  DateTime        @default(now())
+  lastSeenAt DateTime        @default(now())
+  ip         String?
+  userAgent  String?
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum AuthTokenType {
+  INVITE
+  PASSWORD_RESET
+}
+
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  key       String
+  success   Boolean
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Configuración del gimnasio
+// ─────────────────────────────────────────────────────────────
+
+enum DebtAccessPolicy {
+  ALLOW
+  WARN
+  DENY
+}
+
+model TenantSettings {
+  tenantId String @id
+
+  // Identidad visual y datos comerciales
+  displayName    String?
+  logoFileId     String?
+  primaryColor   String  @default("#00E5FF")
+  secondaryColor String  @default("#0A0A0A")
+  phone          String?
+  whatsapp       String?
+  email          String?
+  address        String?
+  businessName   String?
+  taxId          String?
+  openingHours   String?
+  googleReviewUrl String?
+  timezone       String  @default("America/Argentina/Buenos_Aires")
+  currency       String  @default("ARS")
+
+  // Reglas de acceso
+  debtAccessPolicy    DebtAccessPolicy @default(WARN)
+  expiredAccessPolicy DebtAccessPolicy @default(DENY)
+  dueSoonDays         Int              @default(5)
+  maxCapacity         Int?
+
+  // Congelamiento (módulo MEMBERSHIP_FREEZE)
+  freezeMaxDaysPerYear Int     @default(30)
+  freezeMinDays        Int     @default(7)
+  freezeConditions     String?
+
+  // Pruebas (módulo TRIALS)
+  trialDays          Int     @default(0)
+  trialDayPassEnabled Boolean @default(false)
+
+  // Portal del socio
+  memberCanSeePhoto Boolean @default(true)
+  inactivityDays    Int     @default(30)
+
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Numeración correlativa por gimnasio (recibos, número de socio, etc.)
+model TenantCounter {
+  tenantId String
+  key      String
+  value    Int    @default(0)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, key])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Personal, roles y permisos
+// ─────────────────────────────────────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  tenantId    String
+  key         String
+  name        String
+  permissions String[]
+  isOwner     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+}
+
+model Employee {
+  id        String    @id @default(cuid())
+  tenantId  String
+  userId    String?
+  roleId    String?
+  firstName String
+  lastName  String
+  dni       String?
+  email     String?
+  phone     String?
+  position  String?
+  hireDate  DateTime? @db.Date
+  salary    Decimal?  @db.Decimal(14, 2)
+  schedule  String?
+  notes     String?
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id])
+  role   Role?  @relation(fields: [tenantId, roleId], references: [tenantId, id])
+
+  routines Routine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, userId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Archivos (fotos, documentos) — acceso solo vía /api/files/[id]
+// ─────────────────────────────────────────────────────────────
+
+model StoredFile {
+  id          String   @id @default(cuid())
+  tenantId    String
+  storageKey  String   @unique
+  mimeType    String
+  size        Int
+  originalName String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  photos MemberPhoto[]
+
+  @@unique([tenantId, id])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Socios
+// ─────────────────────────────────────────────────────────────
+
+enum MemberStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum PortalStatus {
+  NONE
+  INVITED
+  ACTIVE
+}
+
+model Member {
+  id           String       @id @default(cuid())
+  tenantId     String
+  number       Int
+  firstName    String
+  lastName     String
+  dni          String
+  birthDate    DateTime?    @db.Date
+  phone        String?
+  email        String?
+  address      String?
+  joinedAt     DateTime     @default(now()) @db.Date
+  status       MemberStatus @default(ACTIVE)
+  photoId      String?
+  qrToken      String       @unique
+  notes        String?
+  userId       String?
+  portalStatus PortalStatus @default(NONE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?        @relation(fields: [userId], references: [id])
+  photo  MemberPhoto? @relation("CurrentPhoto", fields: [tenantId, photoId], references: [tenantId, id])
+
+  photos        MemberPhoto[]        @relation("PhotoHistory")
+  statusChanges MemberStatusChange[]
+  memberships   Membership[]
+  charges       Charge[]
+  payments      Payment[]
+  accessLogs    AccessLog[]
+  routines      Routine[]
+  notifications Notification[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dni])
+  @@unique([tenantId, number])
+  @@unique([tenantId, userId])
+  @@index([tenantId, lastName, firstName])
+}
+
+model MemberPhoto {
+  id          String   @id @default(cuid())
+  tenantId    String
+  memberId    String
+  fileId      String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member   Member     @relation("PhotoHistory", fields: [tenantId, memberId], references: [tenantId, id])
+  file     StoredFile @relation(fields: [tenantId, fileId], references: [tenantId, id])
+  currentOf Member[]  @relation("CurrentPhoto")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, memberId])
+}
+
+enum MemberStatusChangeType {
+  DEACTIVATED
+  REACTIVATED
+}
+
+model MemberStatusChange {
+  id          String                 @id @default(cuid())
+  tenantId    String
+  memberId    String
+  type        MemberStatusChangeType
+  reason      String?
+  createdById String?
+  createdAt   DateTime               @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [tenantId, memberId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Planes y membresías
+// ─────────────────────────────────────────────────────────────
+
+enum DurationUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+model Plan {
+  id            String       @id @default(cuid())
+  tenantId      String
+  name          String
+  description   String?
+  price         Decimal      @db.Decimal(14, 2)
+  durationValue Int
+  durationUnit  DurationUnit
+  graceDays     Int          @default(0)
+  lateFee       Decimal?     @db.Decimal(14, 2)
+  // null = usa la regla general del gimnasio
+  debtAccessPolicy DebtAccessPolicy?
+  conditions    String?
+  isTrial       Boolean      @default(false)
+  active        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+
+  @@unique([tenantId, id])
+}
+
+enum MembershipStatus {
+  ACTIVE
+  CANCELLED
+}
+
+model Membership {
+  id          String           @id @default(cuid())
+  tenantId    String
+  memberId    String
+  planId      String
+  startDate   DateTime         @db.Date
+  endDate     DateTime         @db.Date
+  price       Decimal          @db.Decimal(14, 2)
+  status      MembershipStatus @default(ACTIVE)
+  frozenDays  Int              @default(0)
+  notes       String?
+  cancelledAt DateTime?
+  cancelReason String?
+  createdById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member  Member             @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  plan    Plan               @relation(fields: [tenantId, planId], references: [tenantId, id])
+  charges Charge[]
+  freezes MembershipFreeze[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, memberId, endDate])
+  @@index([tenantId, endDate])
+}
+
+model MembershipFreeze {
+  id           String   @id @default(cuid())
+  tenantId     String
+  membershipId String
+  startDate    DateTime @db.Date
+  days         Int
+  reason       String
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [tenantId, membershipId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Cuenta corriente: cargos, pagos e imputaciones
+// saldo del socio = Σ cargos vigentes − Σ pagos vigentes
+// ─────────────────────────────────────────────────────────────
+
+enum ChargeType {
+  MEMBERSHIP
+  SALE
+  LATE_FEE
+  GUEST
+  OTHER
+}
+
+enum ChargeStatus {
+  PENDING
+  PARTIAL
+  PAID
+  VOIDED
+}
+
+model Charge {
+  id           String       @id @default(cuid())
+  tenantId     String
+  memberId     String
+  type         ChargeType
+  description  String
+  amount       Decimal      @db.Decimal(14, 2)
+  paidAmount   Decimal      @default(0) @db.Decimal(14, 2)
+  dueDate      DateTime     @db.Date
+  status       ChargeStatus @default(PENDING)
+  membershipId String?
+  voidedAt     DateTime?
+  voidReason   String?
+  createdById  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member      Member              @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  membership  Membership?         @relation(fields: [tenantId, membershipId], references: [tenantId, id])
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, memberId, status])
+  @@index([tenantId, status, dueDate])
+}
+
+model PaymentMethod {
+  id       String  @id @default(cuid())
+  tenantId String
+  name     String
+  isCash   Boolean @default(false)
+  active   Boolean @default(true)
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments      Payment[]
+  cashMovements CashMovement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+enum PaymentStatus {
+  VALID
+  VOIDED
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  tenantId      String
+  memberId      String
+  amount        Decimal       @db.Decimal(14, 2)
+  methodId      String
+  receiptNumber Int
+  reference     String?
+  notes         String?
+  paidAt        DateTime      @default(now())
+  status        PaymentStatus @default(VALID)
+  voidedAt      DateTime?
+  voidReason    String?
+  voidedById    String?
+  cashSessionId String?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member      Member              @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  method      PaymentMethod       @relation(fields: [tenantId, methodId], references: [tenantId, id])
+  cashSession CashSession?        @relation(fields: [tenantId, cashSessionId], references: [tenantId, id])
+  allocations PaymentAllocation[]
+  cashMovements CashMovement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, receiptNumber])
+  @@index([tenantId, paidAt])
+  @@index([tenantId, memberId])
+}
+
+model PaymentAllocation {
+  id        String   @id @default(cuid())
+  tenantId  String
+  paymentId String
+  chargeId  String
+  amount    Decimal  @db.Decimal(14, 2)
+  createdAt DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [tenantId, paymentId], references: [tenantId, id])
+  charge  Charge  @relation(fields: [tenantId, chargeId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, chargeId])
+  @@index([tenantId, paymentId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Control de acceso y asistencia
+// ─────────────────────────────────────────────────────────────
+
+enum AccessMethod {
+  QR
+  SEARCH
+  MANUAL
+}
+
+enum AccessResult {
+  ALLOWED
+  WARNED
+  DENIED
+}
+
+model AccessLog {
+  id          String       @id @default(cuid())
+  tenantId    String
+  memberId    String
+  checkInAt   DateTime     @default(now())
+  checkOutAt  DateTime?
+  method      AccessMethod
+  result      AccessResult
+  reason      String?
+  autoClosed  Boolean      @default(false)
+  createdById String?
+  correctedById String?
+  correctedAt DateTime?
+  createdAt   DateTime     @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [tenantId, memberId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, checkInAt])
+  @@index([tenantId, memberId, checkInAt])
+  @@index([tenantId, checkOutAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Caja y gastos
+// ─────────────────────────────────────────────────────────────
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+model CashSession {
+  id             String            @id @default(cuid())
+  tenantId       String
+  status         CashSessionStatus @default(OPEN)
+  openingAmount  Decimal           @db.Decimal(14, 2)
+  openedById     String?
+  openedAt       DateTime          @default(now())
+  closedById     String?
+  closedAt       DateTime?
+  expectedAmount Decimal?          @db.Decimal(14, 2)
+  countedAmount  Decimal?          @db.Decimal(14, 2)
+  difference     Decimal?          @db.Decimal(14, 2)
+  notes          String?
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  movements CashMovement[]
+  payments  Payment[]
+  expenses  Expense[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+enum CashMovementType {
+  INCOME
+  EXPENSE
+  WITHDRAWAL
+  DEPOSIT
+}
+
+model CashMovement {
+  id            String           @id @default(cuid())
+  tenantId      String
+  sessionId     String
+  type          CashMovementType
+  amount        Decimal          @db.Decimal(14, 2)
+  methodId      String?
+  concept       String
+  paymentId     String?
+  expenseId     String?
+  voided        Boolean          @default(false)
+  createdById   String?
+  createdAt     DateTime         @default(now())
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session CashSession    @relation(fields: [tenantId, sessionId], references: [tenantId, id])
+  method  PaymentMethod? @relation(fields: [tenantId, methodId], references: [tenantId, id])
+  payment Payment?       @relation(fields: [tenantId, paymentId], references: [tenantId, id])
+  expense Expense?       @relation(fields: [tenantId, expenseId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sessionId])
+}
+
+model ExpenseCategory {
+  id       String  @id @default(cuid())
+  tenantId String
+  name     String
+  active   Boolean @default(true)
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model Expense {
+  id            String    @id @default(cuid())
+  tenantId      String
+  categoryId    String
+  amount        Decimal   @db.Decimal(14, 2)
+  date          DateTime  @db.Date
+  description   String
+  paidFromCash  Boolean   @default(false)
+  cashSessionId String?
+  voidedAt      DateTime?
+  voidReason    String?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category      ExpenseCategory @relation(fields: [tenantId, categoryId], references: [tenantId, id])
+  cashSession   CashSession?    @relation(fields: [tenantId, cashSessionId], references: [tenantId, id])
+  cashMovements CashMovement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, date])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Rutinas
+// ─────────────────────────────────────────────────────────────
+
+model Exercise {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  muscleGroup String?
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items  RoutineItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+enum RoutineStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+model Routine {
+  id          String        @id @default(cuid())
+  tenantId    String
+  memberId    String?
+  trainerId   String?
+  name        String
+  goal        String?
+  notes       String?
+  progression String?
+  isTemplate  Boolean       @default(false)
+  status      RoutineStatus @default(ACTIVE)
+  startDate   DateTime?     @db.Date
+  archivedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member  Member?      @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  trainer Employee?    @relation(fields: [tenantId, trainerId], references: [tenantId, id])
+  days    RoutineDay[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, memberId, status])
+}
+
+model RoutineDay {
+  id        String @id @default(cuid())
+  tenantId  String
+  routineId String
+  name      String
+  order     Int
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routine Routine       @relation(fields: [tenantId, routineId], references: [tenantId, id], onDelete: Cascade)
+  items   RoutineItem[]
+
+  @@unique([tenantId, id])
+}
+
+model RoutineItem {
+  id          String  @id @default(cuid())
+  tenantId    String
+  dayId       String
+  exerciseId  String
+  order       Int
+  sets        Int?
+  reps        String?
+  weight      String?
+  restSeconds Int?
+  notes       String?
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  day      RoutineDay @relation(fields: [tenantId, dayId], references: [tenantId, id], onDelete: Cascade)
+  exercise Exercise   @relation(fields: [tenantId, exerciseId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Notificaciones internas y auditoría
+// ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String    @id @default(cuid())
+  tenantId  String
+  memberId  String?
+  kind      String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member? @relation(fields: [tenantId, memberId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, memberId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entity, entityId])
+}

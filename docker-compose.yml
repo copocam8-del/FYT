@@ -1,0 +1,17 @@
+# Base de datos local para desarrollo. Uso: docker compose up -d
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: fyt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fyt
+      POSTGRES_PASSWORD: fyt
+      POSTGRES_DB: fyt
+    ports:
+      - "5433:5432"
+    volumes:
+      - fyt-pgdata:/var/lib/postgresql/data
+
+volumes:
+  fyt-pgdata:
