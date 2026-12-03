@@ -19,7 +19,8 @@ export const PERMISSIONS = {
   "cash.operate": "Abrir, cerrar y operar la caja",
   "cash.view": "Ver historial de cajas",
   "expenses.manage": "Registrar gastos",
-  "finance.view": "Ver finanzas, recaudación e informes económicos",
+  "finance.view": "Ver la sección de finanzas (cobros del día, deuda de socios)",
+  "finance.totals": "Ver totales financieros (recaudación del mes, gastos totales, ganancia e informes)",
   "reports.view": "Ver informes y exportar",
   "routines.manage": "Crear y asignar rutinas",
   "staff.manage": "Administrar empleados, roles y permisos",
@@ -60,7 +61,8 @@ export const DEFAULT_ROLES: readonly RoleTemplate[] = [
   {
     key: "admin",
     name: "Administrador",
-    permissions: ALL_PERMISSIONS.filter((p) => p !== "staff.manage" && p !== "audit.view"),
+    // N9: sin personal/roles, auditoría ni totales financieros (el dueño puede habilitar "finance.totals").
+    permissions: ALL_PERMISSIONS.filter((p) => p !== "staff.manage" && p !== "audit.view" && p !== "finance.totals"),
   },
   {
     key: "reception",
@@ -117,7 +119,7 @@ export const PERMISSION_GROUPS: readonly { label: string; permissions: readonly 
   { label: "Planes y membresías", permissions: ["plans.manage", "memberships.manage"] },
   { label: "Cobros", permissions: ["payments.view", "payments.collect", "payments.void", "charges.manage"] },
   { label: "Caja y gastos", permissions: ["cash.operate", "cash.view", "expenses.manage"] },
-  { label: "Finanzas e informes", permissions: ["finance.view", "reports.view"] },
+  { label: "Finanzas e informes", permissions: ["finance.view", "finance.totals", "reports.view"] },
   { label: "Entrenamiento", permissions: ["routines.manage"] },
   { label: "Administración", permissions: ["staff.manage", "settings.manage", "audit.view"] },
 ];

@@ -33,7 +33,21 @@ describe("configuración del gimnasio", () => {
   it("valida color y reglas", async () => {
     await expect(updateIdentity(a, { primaryColor: "rojo" })).rejects.toThrow();
     await expect(
-      updateRules(a, { debtAccessPolicy: "DENY", expiredAccessPolicy: "DENY", dueSoonDays: 3, inactivityDays: 30, maxCapacity: "", memberCanSeePhoto: true, freezeMaxDaysPerYear: 10, freezeMinDays: 20 }),
+      updateRules(a, {
+        debtBlockAfterDays: 10,
+        expiredAccessPolicy: "DENY",
+        frozenAccessPolicy: "DENY",
+        dueSoonDays: 3,
+        inactivityDays: 30,
+        maxCapacity: "",
+        defaultGraceDays: 0,
+        autoLateFee: false,
+        memberCanSeePhoto: true,
+        qrBiometricRequired: true,
+        printedCredentialEnabled: false,
+        freezeMaxDaysPerYear: 10,
+        freezeMinDays: 20,
+      }),
     ).rejects.toThrow(/mínimo de congelamiento/);
   });
 

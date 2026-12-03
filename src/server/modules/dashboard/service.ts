@@ -31,6 +31,10 @@ export async function getDashboard(ctx: ServiceContext) {
   const t = ctx.tenantId;
   const db = ctx.db;
   const validMembership = { status: "ACTIVE" as const };
+  // N9: los totales financieros (mes, gastos, ganancia, serie de recaudación) solo se calculan con "finance.totals".
+  const canFinance = ctx.permissions.has("finance.view");
+  const canTotals = ctx.permissions.has("finance.totals");
+  const none = Promise.resolve(null);
 
   const [
     totalMembers,
@@ -69,10 +73,10 @@ export async function getDashboard(ctx: ServiceContext) {
     db.accessLog.count({ where: { result: { not: "DENIED" }, checkInAt: { gte: todayStart } } }),
     db.accessLog.count({ where: { result: { not: "DENIED" }, checkInAt: { gte: weekAgo } } }),
     db.accessLog.count({ where: { result: { not: "DENIED" }, checkInAt: { gte: twoWeeksAgo, lt: weekAgo } } }),
-    db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: todayStart } }, _sum: { amount: true } }),
-    db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: monthStartInstant } }, _sum: { amount: true } }),
-    db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: prevMonthStartInstant, lt: prevMonthSameDay } }, _sum: { amount: true } }),
-    db.expense.aggregate({ where: { voidedAt: null, date: { gte: monthStart, lte: today } }, _sum: { amount: true } }),
+    canFinance ? db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: todayStart } }, _sum: { amount: true } }) : none,
+    canTotals ? db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: monthStartInstant } }, _sum: { amount: true } }) : none,
+    canTotals ? db.payment.aggregate({ where: { status: "VALID", paidAt: { gte: prevMonthStartInstant, lt: prevMonthSameDay } }, _sum: { amount: true } }) : none,
+    canTotals ? db.expense.aggregate({ where: { voidedAt: null, date: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : none,
     db.member.count({ where: { status: "ACTIVE", photoId: null } }),
     db.member.count({
       where: {
@@ -81,16 +85,18 @@ export async function getDashboard(ctx: ServiceContext) {
         accessLogs: { none: { checkInAt: { gte: inactiveSince }, result: { not: "DENIED" } } },
       },
     }),
-    db.cashSession.findFirst({ where: { status: "CLOSED" }, orderBy: { closedAt: "desc" } }),
+    canFinance ? db.cashSession.findFirst({ where: { status: "CLOSED" }, orderBy: { closedAt: "desc" } }) : none,
   ]);
 
   const [revenueDaily, visitsDaily, hours] = await Promise.all([
-    dailySeries(
-      Prisma.sql`SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS d, SUM(amount)::float AS v
+    canTotals
+      ? dailySeries(
+          Prisma.sql`SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS d, SUM(amount)::float AS v
                  FROM "Payment" WHERE "tenantId" = ${t} AND status = 'VALID' AND "paidAt" >= ${since30} GROUP BY d`,
-      ctx,
-      today,
-    ),
+          ctx,
+          today,
+        )
+      : none,
     dailySeries(
       Prisma.sql`SELECT to_char(("checkInAt" AT TIME ZONE 'UTC') AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS d, COUNT(*)::float AS v
                  FROM "AccessLog" WHERE "tenantId" = ${t} AND result <> 'DENIED' AND "checkInAt" >= ${since30} GROUP BY d`,
@@ -101,8 +107,8 @@ export async function getDashboard(ctx: ServiceContext) {
   ]);
 
   const overdueCents = toCents(overdueAgg._sum.amount) - toCents(overdueAgg._sum.paidAmount);
-  const revenueMonthCents = toCents(revenueMonth._sum.amount);
-  const expensesMonthCents = toCents(expensesMonth._sum.amount);
+  const revenueMonthCents = revenueMonth ? toCents(revenueMonth._sum.amount) : null;
+  const expensesMonthCents = expensesMonth ? toCents(expensesMonth._sum.amount) : null;
   const openHours = hours.filter((h) => h.value > 0);
   const peak = [...openHours].sort((a, b) => b.value - a.value).slice(0, 3);
   const low = [...openHours].sort((a, b) => a.value - b.value).slice(0, 3);
@@ -120,15 +126,23 @@ export async function getDashboard(ctx: ServiceContext) {
       inactive: inactiveMembers,
     },
     attendance: { today: visitsToday, week: visitsWeek, prevWeek: visitsPrevWeek, daily: visitsDaily, hours, peak, low },
-    finance: {
-      todayCents: toCents(revenueToday._sum.amount),
-      monthCents: revenueMonthCents,
-      prevMonthSamePeriodCents: toCents(revenuePrevMonth._sum.amount),
-      expensesMonthCents,
-      profitMonthCents: revenueMonthCents - expensesMonthCents,
-      overdueCents,
-      daily: revenueDaily,
-    },
+    // null = sin permiso "finance.view"; totals null = sin permiso "finance.totals".
+    finance: canFinance
+      ? {
+          todayCents: revenueToday ? toCents(revenueToday._sum.amount) : 0,
+          overdueCents,
+          totals:
+            revenueMonthCents !== null && expensesMonthCents !== null
+              ? {
+                  monthCents: revenueMonthCents,
+                  prevMonthSamePeriodCents: revenuePrevMonth ? toCents(revenuePrevMonth._sum.amount) : 0,
+                  expensesMonthCents,
+                  profitMonthCents: revenueMonthCents - expensesMonthCents,
+                  daily: revenueDaily ?? [],
+                }
+              : null,
+        }
+      : null,
     lastClosedCash,
   };
 }

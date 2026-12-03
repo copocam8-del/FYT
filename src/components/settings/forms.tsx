@@ -106,12 +106,17 @@ export function LogoForm({ action, logoUrl }: { action: FormAction; logoUrl: str
 }
 
 export type RulesValues = {
-  debtAccessPolicy: string;
+  debtBlockAfterDays: number;
   expiredAccessPolicy: string;
+  frozenAccessPolicy: string;
   dueSoonDays: number;
   inactivityDays: number;
   maxCapacity: number | null;
+  defaultGraceDays: number;
+  autoLateFee: boolean;
   memberCanSeePhoto: boolean;
+  qrBiometricRequired: boolean;
+  printedCredentialEnabled: boolean;
   freezeMaxDaysPerYear: number;
   freezeMinDays: number;
   freezeConditions: string;
@@ -125,39 +130,93 @@ const POLICY_OPTIONS = (
   </>
 );
 
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-4 rounded-xl border border-zinc-200 p-4">
+      <legend className="px-1 text-sm font-semibold">{title}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
 export function RulesForm({ action, values, freezeEnabled, capacityEnabled }: { action: FormAction; values: RulesValues; freezeEnabled: boolean; capacityEnabled: boolean }) {
   const router = useRouter();
   return (
-    <ActionForm action={action} onSuccess={() => router.refresh()} className="space-y-4">
+    <ActionForm action={action} onSuccess={() => router.refresh()} className="space-y-5">
       {(state) => (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Socio con deuda vencida" name="debtAccessPolicy" hint="Cada plan puede tener su propia regla.">
-              <Select name="debtAccessPolicy" defaultValue={values.debtAccessPolicy}>
-                {POLICY_OPTIONS}
-              </Select>
-            </Field>
-            <Field label="Membresía vencida" name="expiredAccessPolicy">
-              <Select name="expiredAccessPolicy" defaultValue={values.expiredAccessPolicy}>
-                {POLICY_OPTIONS}
-              </Select>
-            </Field>
-            <Field label="Avisar vencimiento con (días de anticipación)" name="dueSoonDays" error={fieldError(state, "dueSoonDays")}>
-              <Input name="dueSoonDays" type="number" min={0} max={30} defaultValue={values.dueSoonDays} />
-            </Field>
-            <Field label="Considerar inactivo a quien no viene hace (días)" name="inactivityDays" error={fieldError(state, "inactivityDays")}>
-              <Input name="inactivityDays" type="number" min={7} max={180} defaultValue={values.inactivityDays} />
-            </Field>
-            {capacityEnabled && (
-              <Field label="Capacidad máxima (personas)" name="maxCapacity" error={fieldError(state, "maxCapacity")}>
-                <Input name="maxCapacity" type="number" min={1} defaultValue={values.maxCapacity ?? ""} />
+          <Section title="Ingreso al gimnasio">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Días de deuda vencida tolerados"
+                name="debtBlockAfterDays"
+                hint="Dentro de este plazo entra con advertencia; después se bloquea el ingreso hasta que pague. 0 = bloquear apenas vence."
+                error={fieldError(state, "debtBlockAfterDays")}
+              >
+                <Input name="debtBlockAfterDays" type="number" min={0} max={120} defaultValue={values.debtBlockAfterDays} />
               </Field>
-            )}
-          </div>
-          <Checkbox name="memberCanSeePhoto" label="El socio ve su foto en el portal" defaultChecked={values.memberCanSeePhoto} />
+              <Field label="Membresía vencida" name="expiredAccessPolicy">
+                <Select name="expiredAccessPolicy" defaultValue={values.expiredAccessPolicy}>
+                  {POLICY_OPTIONS}
+                </Select>
+              </Field>
+              {freezeEnabled && (
+                <Field label="Membresía congelada" name="frozenAccessPolicy">
+                  <Select name="frozenAccessPolicy" defaultValue={values.frozenAccessPolicy}>
+                    {POLICY_OPTIONS}
+                  </Select>
+                </Field>
+              )}
+              <Field label="Avisar vencimiento con (días de anticipación)" name="dueSoonDays" error={fieldError(state, "dueSoonDays")}>
+                <Input name="dueSoonDays" type="number" min={0} max={30} defaultValue={values.dueSoonDays} />
+              </Field>
+              <Field label="Considerar inactivo a quien no viene hace (días)" name="inactivityDays" error={fieldError(state, "inactivityDays")}>
+                <Input name="inactivityDays" type="number" min={7} max={180} defaultValue={values.inactivityDays} />
+              </Field>
+              {capacityEnabled && (
+                <Field label="Capacidad máxima (personas)" name="maxCapacity" error={fieldError(state, "maxCapacity")}>
+                  <Input name="maxCapacity" type="number" min={1} defaultValue={values.maxCapacity ?? ""} />
+                </Field>
+              )}
+            </div>
+          </Section>
+
+          <Section title="Cobranza">
+            <Field
+              label="Tolerancia para pagar (días)"
+              name="defaultGraceDays"
+              hint="Días desde el inicio de la membresía para pagar la cuota. Cada plan puede tener la suya."
+              error={fieldError(state, "defaultGraceDays")}
+              className="max-w-xs"
+            >
+              <Input name="defaultGraceDays" type="number" min={0} max={60} defaultValue={values.defaultGraceDays} />
+            </Field>
+            <Checkbox
+              name="autoLateFee"
+              label="Aplicar recargo por mora automáticamente"
+              description="Al vencer la tolerancia, el recargo del plan se suma solo a la cuenta del socio (una sola vez por cuota). Si está apagado, se aplica a mano desde la ficha."
+              defaultChecked={values.autoLateFee}
+            />
+          </Section>
+
+          <Section title="Portal del socio y credenciales">
+            <Checkbox
+              name="qrBiometricRequired"
+              label="Pedir huella o Face ID para mostrar el QR"
+              description="Recomendado. Si el celular no tiene, el socio usa su contraseña."
+              defaultChecked={values.qrBiometricRequired}
+            />
+            <Checkbox
+              name="printedCredentialEnabled"
+              label="Permitir credencial impresa"
+              description="Para socios sin celular. Un QR impreso no cambia: si alguien lo fotocopia, puede usarlo. Recepción siempre ve la foto."
+              defaultChecked={values.printedCredentialEnabled}
+            />
+            <Checkbox name="memberCanSeePhoto" label="El socio ve su foto en el portal (no puede cambiarla)" defaultChecked={values.memberCanSeePhoto} />
+          </Section>
+
           {freezeEnabled && (
-            <fieldset className="space-y-4 rounded-xl border border-zinc-200 p-4">
-              <legend className="px-1 text-sm font-semibold">Congelamiento</legend>
+            <Section title="Congelamiento">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Máximo de días por año" name="freezeMaxDaysPerYear" error={fieldError(state, "freezeMaxDaysPerYear")}>
                   <Input name="freezeMaxDaysPerYear" type="number" min={0} defaultValue={values.freezeMaxDaysPerYear} />
@@ -169,7 +228,7 @@ export function RulesForm({ action, values, freezeEnabled, capacityEnabled }: { 
               <Field label="Condiciones" name="freezeConditions">
                 <Textarea name="freezeConditions" defaultValue={values.freezeConditions} rows={2} />
               </Field>
-            </fieldset>
+            </Section>
           )}
           <div className="flex justify-end">
             <SubmitButton>Guardar reglas</SubmitButton>

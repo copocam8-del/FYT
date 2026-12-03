@@ -35,7 +35,7 @@ export const TENANT_MODELS = new Set<string>([
 ]);
 
 /** Modelos globales que el código de un gimnasio jamás debe tocar directamente. */
-const FORBIDDEN_MODELS = new Set<string>(["User", "Session", "AuthToken", "LoginAttempt"]);
+const FORBIDDEN_MODELS = new Set<string>(["User", "Session", "AuthToken", "LoginAttempt", "WebAuthnCredential"]);
 
 /** Campos JSON libres: no se inspeccionan en busca de escrituras anidadas. */
 const JSON_FIELDS = new Set<string>(["AuditLog.before", "AuditLog.after"]);

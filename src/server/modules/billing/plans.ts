@@ -29,12 +29,12 @@ export const planInputSchema = z.object({
   priceCents: money(true),
   durationValue: z.coerce.number().int().min(1, "Mínimo 1").max(365),
   durationUnit: z.enum(["DAY", "WEEK", "MONTH"]),
-  graceDays: z.coerce.number().int().min(0).max(60).default(0),
-  lateFeeCents: money(false),
-  debtAccessPolicy: z
-    .enum(["ALLOW", "WARN", "DENY", ""])
+  /** Vacío = usa la tolerancia por defecto del gimnasio (N2). */
+  graceDays: z
+    .union([z.literal(""), z.null(), z.coerce.number().int().min(0, "Mínimo 0").max(60, "Máximo 60")])
     .optional()
-    .transform((v) => (v ? v : null)),
+    .transform((v) => (v === "" || v === undefined || v === null ? null : v)),
+  lateFeeCents: money(false),
   conditions: z.string().trim().max(1000).optional().transform((v) => v || null),
   isTrial: z.coerce.boolean().default(false),
   active: z.coerce.boolean().default(true),
@@ -63,7 +63,6 @@ function toDbData(data: z.output<typeof planInputSchema>) {
     durationUnit: data.durationUnit,
     graceDays: data.graceDays,
     lateFee: data.lateFeeCents ? centsToDecimalString(data.lateFeeCents) : null,
-    debtAccessPolicy: data.debtAccessPolicy,
     conditions: data.conditions,
     isTrial: data.isTrial,
     active: data.active,

@@ -38,7 +38,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
         title="Cobros"
         description={`${period.label}: ${formatDate(period.fromDate)} al ${formatDate(period.toDate)}`}
         actions={
-          ctx.permissions.has("reports.view") && (
+          ctx.permissions.has("reports.view") && ctx.permissions.has("finance.totals") && (
             <LinkButton href={`/admin/pagos/exportar?${qs}`} variant="secondary" prefetch={false}>
               <Download className="size-4" /> Exportar Excel
             </LinkButton>
@@ -62,15 +62,19 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/admin/p
           </label>
         }
       />
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Total cobrado" value={money(totals._sum.amount)} hint={`${totals._count} pagos válidos`} />
-        {byMethod
-          .sort((a, b) => toCents(b._sum.amount) - toCents(a._sum.amount))
-          .slice(0, 3)
-          .map((m) => (
-            <Stat key={m.methodId} label={methods.find((x) => x.id === m.methodId)?.name ?? "—"} value={money(m._sum.amount)} hint={`${m._count} pagos`} />
-          ))}
-      </div>
+      {totals && byMethod ? (
+        <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="Total cobrado" value={money(totals._sum.amount)} hint={`${totals._count} pagos válidos`} />
+          {byMethod
+            .sort((a, b) => toCents(b._sum.amount) - toCents(a._sum.amount))
+            .slice(0, 3)
+            .map((m) => (
+              <Stat key={m.methodId} label={methods.find((x) => x.id === m.methodId)?.name ?? "—"} value={money(m._sum.amount)} hint={`${m._count} pagos`} />
+            ))}
+        </div>
+      ) : (
+        <p className="mb-4 text-sm text-zinc-500">Los totales de períodos de más de un día solo los ven quienes tienen el permiso &quot;Ver totales financieros&quot;.</p>
+      )}
       <Card>
         {rows.length === 0 ? (
           <EmptyState title="No hay cobros en este período" />

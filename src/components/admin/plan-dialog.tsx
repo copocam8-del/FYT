@@ -13,9 +13,8 @@ export type PlanFormValues = {
   price: string;
   durationValue: number;
   durationUnit: "DAY" | "WEEK" | "MONTH";
-  graceDays: number;
+  graceDays: number | null;
   lateFee: string;
-  debtAccessPolicy: "" | "ALLOW" | "WARN" | "DENY";
   conditions: string;
   isTrial: boolean;
   active: boolean;
@@ -27,9 +26,8 @@ const EMPTY: PlanFormValues = {
   price: "",
   durationValue: 1,
   durationUnit: "MONTH",
-  graceDays: 0,
+  graceDays: null,
   lateFee: "",
-  debtAccessPolicy: "",
   conditions: "",
   isTrial: false,
   active: true,
@@ -40,11 +38,15 @@ export function PlanDialog({
   initial,
   trialsEnabled,
   triggerLabel,
+  defaultGraceDays,
+  autoLateFee,
 }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   initial?: PlanFormValues;
   trialsEnabled: boolean;
   triggerLabel: string;
+  defaultGraceDays: number;
+  autoLateFee: boolean;
 }) {
   const router = useRouter();
   const v = initial ?? EMPTY;
@@ -77,19 +79,21 @@ export function PlanDialog({
                     </Select>
                   </div>
                 </Field>
-                <Field label="Días de gracia para pagar" name="graceDays" hint="Desde el inicio de la membresía" error={fieldError(state, "graceDays")}>
-                  <Input name="graceDays" type="number" min={0} defaultValue={v.graceDays} />
+                <Field
+                  label="Tolerancia para pagar (días)"
+                  name="graceDays"
+                  hint={`Desde el inicio de la membresía. Vacío = la del gimnasio (${defaultGraceDays} días).`}
+                  error={fieldError(state, "graceDays")}
+                >
+                  <Input name="graceDays" type="number" min={0} max={60} defaultValue={v.graceDays ?? ""} placeholder={String(defaultGraceDays)} />
                 </Field>
-                <Field label="Recargo por mora" name="lateFee" hint="Opcional. Se aplica manualmente desde la ficha." error={fieldError(state, "lateFeeCents")}>
+                <Field
+                  label="Recargo por mora"
+                  name="lateFee"
+                  hint={autoLateFee ? "Opcional. Se suma solo al vencer la tolerancia." : "Opcional. Se aplica desde la ficha del socio."}
+                  error={fieldError(state, "lateFeeCents")}
+                >
                   <Input name="lateFee" defaultValue={v.lateFee} inputMode="decimal" />
-                </Field>
-                <Field label="Acceso con deuda" name="debtAccessPolicy" hint="Si querés una regla distinta a la general">
-                  <Select name="debtAccessPolicy" defaultValue={v.debtAccessPolicy}>
-                    <option value="">Usar la regla general del gimnasio</option>
-                    <option value="ALLOW">Permitir</option>
-                    <option value="WARN">Permitir con advertencia</option>
-                    <option value="DENY">Bloquear</option>
-                  </Select>
                 </Field>
               </div>
               <Field label="Descripción" name="description">

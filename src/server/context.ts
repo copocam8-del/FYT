@@ -2,7 +2,7 @@ import type { ModuleKey } from "@/generated/prisma/enums";
 import type { TenantSettings } from "@/generated/prisma/client";
 import { rawDb } from "@/server/db/raw";
 import { tenantDb, type TenantDb } from "@/server/db/tenant";
-import { isPermission, type Permission } from "@/server/auth/permissions";
+import { ALL_PERMISSIONS, isPermission, type Permission } from "@/server/auth/permissions";
 import { ForbiddenError, NotFoundError } from "@/server/errors";
 
 /**
@@ -54,7 +54,8 @@ export async function loadStaffContext(userId: string, tenantId: string): Promis
   });
   if (!employee || !employee.role || employee.tenant.status !== "ACTIVE" || !employee.tenant.settings) return null;
 
-  const permissions = new Set<Permission>(employee.role.permissions.filter(isPermission));
+  // El Dueño tiene siempre todos los permisos (incluidos los que se agreguen en versiones futuras).
+  const permissions = new Set<Permission>(employee.role.isOwner ? ALL_PERMISSIONS : employee.role.permissions.filter(isPermission));
   return {
     tenantId,
     tenantName: employee.tenant.settings.displayName || employee.tenant.name,
@@ -72,6 +73,29 @@ export async function loadStaffContext(userId: string, tenantId: string): Promis
 }
 
 /** Contexto del socio en el portal. */
+/**
+ * Contexto "Sistema" para tareas automáticas (recargos, cierres). Actúa sobre UN gimnasio, con el mismo
+ * cliente filtrado por tenant que el resto; en la auditoría figura sin usuario ("Sistema").
+ */
+export async function loadSystemContext(tenantId: string): Promise<ServiceContext | null> {
+  const tenant = await rawDb.tenant.findUnique({ where: { id: tenantId }, include: { settings: true } });
+  if (!tenant || tenant.status !== "ACTIVE" || !tenant.settings) return null;
+  return {
+    tenantId,
+    tenantName: tenant.settings.displayName || tenant.name,
+    tenantSlug: tenant.slug,
+    userId: null,
+    employeeId: null,
+    employeeName: "Sistema",
+    roleName: "Sistema",
+    isOwner: false,
+    permissions: new Set<Permission>(ALL_PERMISSIONS),
+    modules: new Set(tenant.enabledModules),
+    settings: tenant.settings,
+    db: tenantDb(tenantId),
+  };
+}
+
 export type MemberContext = {
   tenantId: string;
   tenantName: string;

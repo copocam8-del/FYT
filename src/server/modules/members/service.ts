@@ -356,7 +356,7 @@ export async function listMembers(ctx: ServiceContext, query: MemberListQuery) {
           where: { status: "ACTIVE" },
           orderBy: { endDate: "desc" },
           take: 3,
-          include: { plan: { select: { name: true, debtAccessPolicy: true } }, freezes: true },
+          include: { plan: { select: { name: true } }, freezes: true },
         },
         charges: { where: { status: { in: ["PENDING", "PARTIAL"] } }, select: { amount: true, paidAmount: true, dueDate: true } },
       },

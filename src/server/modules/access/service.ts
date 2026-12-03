@@ -7,12 +7,14 @@ import { loadMemberStatus } from "@/server/modules/members/load-status";
 import type { MemberStatus } from "@/server/modules/members/status";
 import { getAccountSummary } from "@/server/modules/billing/ledger";
 import { startOfDayInTz, todayInTz } from "@/lib/dates";
+import { checkDynamicQr, parseDynamicQr } from "./dynamic-qr";
 
 /**
  * CONTROL DE ACCESO (sección 7)
  *
- * - El QR del socio contiene un token opaco (Member.qrToken). Se busca SOLO dentro del gimnasio de la sesión:
- *   un QR de otro gimnasio simplemente "no existe".
+ * - El portal muestra un QR DINÁMICO que cambia cada 30 s (ver dynamic-qr.ts). La credencial impresa
+ *   (QR fijo con Member.qrToken) solo se acepta si el gimnasio la habilitó.
+ * - El socio se busca SOLO dentro del gimnasio de la sesión: un QR de otro gimnasio simplemente "no existe".
  * - Registrar un ingreso NUNCA modifica deudas ni genera pagos.
  * - Con seguimiento de salidas activo, un segundo escaneo del socio que está adentro registra la salida.
  */
@@ -22,7 +24,7 @@ export const MAX_STAY_HOURS = 6;
 
 export const QR_PREFIX = "FYT:";
 
-/** Contenido del QR personal. */
+/** Contenido de la credencial impresa (QR fijo). */
 export function qrPayload(qrToken: string) {
   return `${QR_PREFIX}${qrToken}`;
 }
@@ -65,13 +67,39 @@ async function occupancy(ctx: ServiceContext) {
   return { inside, capacity };
 }
 
-/** Busca al socio por el contenido escaneado del QR. */
-export async function findMemberByQr(ctx: ServiceContext, raw: string) {
+const QR_ERRORS = {
+  TAMPERED: "El código no es válido.",
+  EXPIRED: "El código venció. Pedile al socio que vuelva a abrir el QR en la app.",
+  REUSED: "Ese código ya se usó. Pedile al socio que muestre el QR actualizado en la app.",
+} as const;
+
+/**
+ * Busca al socio por el contenido escaneado del QR y "consume" el código dinámico (no se puede volver a usar).
+ * Rechaza códigos vencidos, alterados o repetidos, y la credencial impresa si el gimnasio no la permite.
+ */
+export async function findMemberByQr(ctx: ServiceContext, raw: string, nowMs = Date.now()) {
   assertCan(ctx, "access.checkin");
+  const dynamic = parseDynamicQr(raw);
+  if (dynamic) {
+    const member = await ctx.db.member.findUnique({ where: { id: dynamic.memberId } });
+    if (!member) throw new NotFoundError("QR no reconocido en este gimnasio.");
+    const check = checkDynamicQr(dynamic, member, nowMs);
+    if (check !== "OK") throw new AppError(QR_ERRORS[check], `QR_${check}`);
+    // Consumo atómico: si dos lecturas del mismo código llegan juntas, solo una gana.
+    const consumed = await ctx.db.member.updateMany({
+      where: { id: member.id, OR: [{ lastQrWindow: null }, { lastQrWindow: { lt: dynamic.window } }] },
+      data: { lastQrWindow: dynamic.window },
+    });
+    if (consumed.count === 0) throw new AppError(QR_ERRORS.REUSED, "QR_REUSED");
+    return member;
+  }
   const token = parseQrPayload(raw);
   if (!token) throw new ValidationError("El código leído no es un QR de socio válido.");
   const member = await ctx.db.member.findFirst({ where: { qrToken: token } });
   if (!member) throw new NotFoundError("QR no reconocido en este gimnasio.");
+  if (!ctx.settings.printedCredentialEnabled) {
+    throw new AppError("Este gimnasio no acepta credenciales impresas. El socio tiene que mostrar el QR de la app (o buscalo por nombre o DNI).", "QR_PRINTED_DISABLED");
+  }
   return member;
 }
 
@@ -156,10 +184,10 @@ export async function overrideDenied(ctx: ServiceContext, logId: string, reason:
     });
     await audit(tx, ctx.tenantId, {
       userId: ctx.userId,
-      action: "access.correct",
+      action: "access.override",
       entity: "AccessLog",
       entityId: logId,
-      before: { result: "DENIED" },
+      before: { result: "DENIED", reason: log.reason, memberId: log.memberId },
       after: { result: "WARNED", reason },
       ip: ctx.ip,
     });

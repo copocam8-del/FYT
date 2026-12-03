@@ -5,6 +5,10 @@ import { addDays, diffDays } from "@/lib/dates";
  * Cálculo del estado de un socio (membresía + deuda) y de la decisión de acceso.
  * Es una función PURA: recibe los datos y devuelve el estado. Se usa en recepción, listados, dashboard y portal,
  * así todos muestran exactamente lo mismo. Ver reglas en docs/DECISIONES.md (N1, N6, N7, N8).
+ *
+ * N1 (confirmada): con deuda vencida el socio entra con advertencia mientras la deuda más antigua no supere
+ * `debtBlockAfterDays` días; pasado ese plazo se bloquea. Al pagar, el acceso se recalcula solo (no hay estado guardado).
+ * N7 (confirmada): con la membresía congelada se aplica `frozenAccessPolicy` (por defecto, bloquear).
  */
 
 export type MembershipState =
@@ -23,7 +27,6 @@ export type MembershipLike = {
   endDate: Date;
   status: "ACTIVE" | "CANCELLED";
   planName?: string;
-  planDebtPolicy?: DebtAccessPolicy | null;
   freezes?: { startDate: Date; days: number }[];
 };
 
@@ -32,11 +35,14 @@ export type StatusInput = {
   memberships: MembershipLike[];
   /** Deuda vencida (centavos): cargos con vencimiento anterior a hoy y saldo pendiente. */
   overdueCents: number;
+  /** Vencimiento de la cuota impaga más antigua (null si no hay deuda vencida). */
+  oldestOverdueDue?: Date | null;
   today: Date;
   settings: {
     dueSoonDays: number;
-    debtAccessPolicy: DebtAccessPolicy;
+    debtBlockAfterDays: number;
     expiredAccessPolicy: DebtAccessPolicy;
+    frozenAccessPolicy: DebtAccessPolicy;
   };
 };
 
@@ -49,11 +55,24 @@ export type MemberStatus = {
   latest: MembershipLike | null;
   daysLeft: number | null;
   overdueCents: number;
+  /** Días que lleva vencida la deuda más antigua. */
+  overdueDays: number | null;
+  /** El ingreso está bloqueado por deuda (superó el plazo tolerado). */
+  debtBlocked: boolean;
+  /** Último día de congelamiento, si hoy está congelada. */
+  frozenUntil: Date | null;
   access: { result: AccessResult; reason: string | null };
 };
 
-function isFrozenOn(m: MembershipLike, day: Date): boolean {
-  return (m.freezes ?? []).some((f) => day >= f.startDate && day < addDays(f.startDate, f.days));
+function frozenUntilOn(m: MembershipLike, day: Date): Date | null {
+  const f = (m.freezes ?? []).find((x) => day >= x.startDate && day < addDays(x.startDate, x.days));
+  return f ? addDays(f.startDate, f.days - 1) : null;
+}
+
+const SEVERITY: Record<AccessResult, number> = { ALLOWED: 0, WARNED: 1, DENIED: 2 };
+
+function fmt(d: Date) {
+  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
 }
 
 function policyToResult(policy: DebtAccessPolicy): AccessResult {
@@ -70,7 +89,9 @@ export function computeMemberStatus(input: StatusInput): MemberStatus {
   const latest = [...valid].sort((a, b) => b.endDate.getTime() - a.endDate.getTime())[0] ?? null;
   const future = valid.filter((m) => m.startDate > today).sort((a, b) => a.startDate.getTime() - b.startDate.getTime())[0];
 
-  const base = { current, latest, overdueCents };
+  const overdueDays = overdueCents > 0 && input.oldestOverdueDue ? diffDays(input.oldestOverdueDue, today) : null;
+  const debtBlocked = overdueDays !== null && overdueDays > settings.debtBlockAfterDays;
+  const base = { current, latest, overdueCents, overdueDays, debtBlocked, frozenUntil: null as Date | null };
 
   if (!input.memberActive) {
     return {
@@ -101,27 +122,37 @@ export function computeMemberStatus(input: StatusInput): MemberStatus {
     .reduce((acc, m) => (m.startDate <= addDays(acc, 1) && m.endDate > acc ? m.endDate : acc), current.endDate);
   const daysLeft = diffDays(today, coveredUntil);
 
-  if (overdueCents > 0) {
-    const policy = current.planDebtPolicy ?? settings.debtAccessPolicy;
-    const result = policyToResult(policy);
-    return {
-      ...base,
-      state: isFrozenOn(current, today) ? "FROZEN" : daysLeft <= settings.dueSoonDays ? "DUE_SOON" : "ACTIVE",
-      color: result === "DENIED" ? "red" : "yellow",
-      label: result === "DENIED" ? "Acceso restringido por deuda" : "Tiene deuda pendiente",
-      daysLeft,
-      access: { result, reason: "Tiene deuda vencida." },
-    };
-  }
+  const frozenUntil = frozenUntilOn(current, today);
+  const timeState: MembershipState = frozenUntil ? "FROZEN" : daysLeft <= settings.dueSoonDays ? "DUE_SOON" : "ACTIVE";
 
-  if (isFrozenOn(current, today)) {
+  // Cada condición propone un resultado; gana el más restrictivo (ante empate, la deuda: es lo que se puede resolver en el momento).
+  type Candidate = { result: AccessResult; label: string; reason: string };
+  const candidates: Candidate[] = [];
+  if (overdueCents > 0) {
+    candidates.push(
+      debtBlocked
+        ? { result: "DENIED", label: "Acceso bloqueado por deuda", reason: `Deuda vencida hace ${overdueDays} días (tolerancia: ${settings.debtBlockAfterDays}).` }
+        : {
+            result: "WARNED",
+            label: "Tiene deuda pendiente",
+            reason: `Deuda vencida hace ${overdueDays ?? 0} días. Se bloquea pasados ${settings.debtBlockAfterDays} días.`,
+          },
+    );
+  }
+  if (frozenUntil) {
+    const result = policyToResult(settings.frozenAccessPolicy);
+    candidates.push({ result, label: `Membresía congelada hasta el ${fmt(frozenUntil)}`, reason: `La membresía está congelada hasta el ${fmt(frozenUntil)}.` });
+  }
+  const worst = candidates.sort((a, b) => SEVERITY[b.result] - SEVERITY[a.result])[0];
+  if (worst) {
     return {
       ...base,
-      state: "FROZEN",
-      color: "yellow",
-      label: "Membresía congelada",
+      frozenUntil,
+      state: timeState,
+      color: worst.result === "DENIED" ? "red" : worst.result === "WARNED" ? "yellow" : daysLeft <= settings.dueSoonDays ? "yellow" : "green",
+      label: worst.label,
       daysLeft,
-      access: { result: "WARNED", reason: "La membresía está congelada." },
+      access: { result: worst.result, reason: worst.result === "ALLOWED" ? null : worst.reason },
     };
   }
 

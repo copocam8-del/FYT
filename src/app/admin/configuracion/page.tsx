@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Configuración" };
 
 const TABS = [
   { key: "gimnasio", label: "Gimnasio" },
-  { key: "reglas", label: "Reglas de acceso" },
+  { key: "reglas", label: "Reglas y cobranza" },
   { key: "modulos", label: "Módulos" },
   { key: "cobros", label: "Medios de pago y gastos" },
 ] as const;
@@ -71,19 +71,24 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/c
 
       {tab === "reglas" && (
         <Card>
-          <CardHeader title="Reglas de acceso y avisos" description="Definen el semáforo de recepción." />
+          <CardHeader title="Reglas" description="Definen el semáforo de recepción, la cobranza y el portal del socio." />
           <CardBody>
             <RulesForm
               action={rulesAction}
               freezeEnabled={ctx.modules.has("MEMBERSHIP_FREEZE")}
               capacityEnabled={ctx.modules.has("CAPACITY")}
               values={{
-                debtAccessPolicy: s.debtAccessPolicy,
+                debtBlockAfterDays: s.debtBlockAfterDays,
                 expiredAccessPolicy: s.expiredAccessPolicy,
+                frozenAccessPolicy: s.frozenAccessPolicy,
                 dueSoonDays: s.dueSoonDays,
                 inactivityDays: s.inactivityDays,
                 maxCapacity: s.maxCapacity,
+                defaultGraceDays: s.defaultGraceDays,
+                autoLateFee: s.autoLateFee,
                 memberCanSeePhoto: s.memberCanSeePhoto,
+                qrBiometricRequired: s.qrBiometricRequired,
+                printedCredentialEnabled: s.printedCredentialEnabled,
                 freezeMaxDaysPerYear: s.freezeMaxDaysPerYear,
                 freezeMinDays: s.freezeMinDays,
                 freezeConditions: s.freezeConditions ?? "",

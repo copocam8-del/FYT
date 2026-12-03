@@ -7,6 +7,8 @@ import { toNumber } from "@/lib/money";
 
 export async function GET(req: Request) {
   const ctx = await requireStaff("reports.view");
+  // N9: exportar los cobros de un período es un informe financiero.
+  if (!ctx.permissions.has("finance.totals")) return new Response("No tenés permiso para ver totales financieros.", { status: 403 });
   const sp = Object.fromEntries(new URL(req.url).searchParams);
   const period = resolvePeriod(sp, ctx.settings.timezone, "mes");
   const rows = await ctx.db.payment.findMany({

@@ -7,6 +7,8 @@ import { logoutAction } from "@/app/(auth)/actions";
 import { changePasswordAction } from "@/app/(auth)/account-actions";
 import { PortalCard, PortalTitle } from "@/components/portal/section";
 import { ChangePasswordForm } from "@/components/portal/password-form";
+import { PasskeySettings } from "@/components/portal/passkey-settings";
+import { countPasskeys } from "@/server/modules/portal/qr-unlock";
 import { whatsappLink } from "@/lib/whatsapp";
 
 export const metadata: Metadata = { title: "Mi cuenta" };
@@ -17,6 +19,7 @@ export default async function MemberAccountPage() {
     ctx.db.member.findUniqueOrThrow({ where: { id: ctx.memberId }, select: { firstName: true, lastName: true, dni: true, email: true, phone: true, user: { select: { email: true } } } }),
     listAccessOptions(ctx.userId),
   ]);
+  const passkeys = ctx.settings.qrBiometricRequired ? await countPasskeys(ctx.userId) : null;
   const s = ctx.settings;
   const wa = whatsappLink(s.whatsapp);
   return (
@@ -63,6 +66,12 @@ export default async function MemberAccountPage() {
           )}
         </ul>
       </PortalCard>
+
+      {passkeys !== null && (
+        <PortalCard title="Huella / Face ID para el QR" className="mb-4">
+          <PasskeySettings count={passkeys} />
+        </PortalCard>
+      )}
 
       <PortalCard title="Contraseña" className="mb-4">
         <div className="p-4">

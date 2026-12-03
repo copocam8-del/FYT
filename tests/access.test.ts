@@ -24,75 +24,94 @@ beforeAll(async () => {
   transfer = (await ctx.db.paymentMethod.findFirstOrThrow({ where: { name: "Transferencia" } })).id;
 });
 
-const settings = { dueSoonDays: 5, debtAccessPolicy: "WARN" as const, expiredAccessPolicy: "DENY" as const };
+const settings = { dueSoonDays: 5, debtBlockAfterDays: 10, expiredAccessPolicy: "DENY" as const, frozenAccessPolicy: "DENY" as const };
 const d = (s: string) => parseCalendarDate(s)!;
 
 describe("semáforo y reglas de acceso (función pura)", () => {
   const today = d("2026-06-10");
   const m = (start: string, end: string, extra = {}) => ({ id: start, startDate: d(start), endDate: d(end), status: "ACTIVE" as const, ...extra });
+  const base = { memberActive: true, today, settings };
 
   it("verde: al día", () => {
-    const s = computeMemberStatus({ memberActive: true, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 0, today, settings });
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 0 });
     expect([s.color, s.access.result]).toEqual(["green", "ALLOWED"]);
   });
   it("amarillo: próximo a vencer", () => {
-    const s = computeMemberStatus({ memberActive: true, memberships: [m("2026-05-14", "2026-06-13")], overdueCents: 0, today, settings });
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-05-14", "2026-06-13")], overdueCents: 0 });
     expect([s.color, s.state, s.daysLeft]).toEqual(["yellow", "DUE_SOON", 3]);
   });
   it("una renovación cargada evita el aviso de vencimiento", () => {
-    const s = computeMemberStatus({
-      memberActive: true,
-      memberships: [m("2026-05-14", "2026-06-13"), m("2026-06-14", "2026-07-13")],
-      overdueCents: 0,
-      today,
-      settings,
-    });
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-05-14", "2026-06-13"), m("2026-06-14", "2026-07-13")], overdueCents: 0 });
     expect(s.color).toBe("green");
   });
-  it("amarillo con advertencia: deuda (política WARN)", () => {
-    const s = computeMemberStatus({ memberActive: true, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 100, today, settings });
-    expect([s.color, s.access.result]).toEqual(["yellow", "WARNED"]);
+
+  // N1 (confirmada): tolerancia de días de deuda.
+  it("deuda dentro de la tolerancia: entra con advertencia (amarillo)", () => {
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 100, oldestOverdueDue: d("2026-05-31") });
+    expect([s.color, s.access.result, s.overdueDays, s.debtBlocked]).toEqual(["yellow", "WARNED", 10, false]);
   });
-  it("rojo: deuda con política DENY (del plan)", () => {
+  it("deuda que supera la tolerancia: bloqueado (rojo)", () => {
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 100, oldestOverdueDue: d("2026-05-30") });
+    expect([s.color, s.access.result, s.overdueDays, s.debtBlocked]).toEqual(["red", "DENIED", 11, true]);
+    expect(s.label).toMatch(/bloqueado por deuda/);
+  });
+  it("tolerancia 0: se bloquea apenas vence", () => {
     const s = computeMemberStatus({
-      memberActive: true,
-      memberships: [m("2026-06-01", "2026-06-30", { planDebtPolicy: "DENY" })],
+      ...base,
+      settings: { ...settings, debtBlockAfterDays: 0 },
+      memberships: [m("2026-06-01", "2026-06-30")],
       overdueCents: 100,
-      today,
-      settings,
+      oldestOverdueDue: d("2026-06-09"),
     });
-    expect([s.color, s.access.result]).toEqual(["red", "DENIED"]);
+    expect(s.access.result).toBe("DENIED");
   });
-  it("deuda con política ALLOW: permite pero marca amarillo", () => {
-    const s = computeMemberStatus({ memberActive: true, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 100, today, settings: { ...settings, debtAccessPolicy: "ALLOW" } });
-    expect([s.color, s.access.result]).toEqual(["yellow", "ALLOWED"]);
+  it("cuenta desde la deuda impaga MÁS antigua", () => {
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 100, oldestOverdueDue: d("2026-04-01") });
+    expect(s.overdueDays).toBe(70);
   });
-  it("rojo: vencida", () => {
-    const s = computeMemberStatus({ memberActive: true, memberships: [m("2026-05-01", "2026-05-31")], overdueCents: 0, today, settings });
+
+  it("rojo: vencida (sin cambios)", () => {
+    const s = computeMemberStatus({ ...base, memberships: [m("2026-05-01", "2026-05-31")], overdueCents: 0 });
     expect([s.color, s.state, s.access.result]).toEqual(["red", "EXPIRED", "DENIED"]);
   });
-  it("congelada: advertencia", () => {
+
+  // N7 (confirmada): congelada, configurable; por defecto bloquea.
+  const frozen = [m("2026-06-01", "2026-07-15", { freezes: [{ startDate: d("2026-06-08"), days: 10 }] })];
+  it("congelada: por defecto bloquea e informa hasta cuándo", () => {
+    const s = computeMemberStatus({ ...base, memberships: frozen, overdueCents: 0 });
+    expect([s.state, s.access.result, s.color]).toEqual(["FROZEN", "DENIED", "red"]);
+    expect(s.frozenUntil).toEqual(d("2026-06-17"));
+    expect(s.label).toBe("Membresía congelada hasta el 17/06/2026");
+  });
+  it("congelada: permitir con advertencia / permitir", () => {
+    const warn = computeMemberStatus({ ...base, settings: { ...settings, frozenAccessPolicy: "WARN" }, memberships: frozen, overdueCents: 0 });
+    expect([warn.access.result, warn.color]).toEqual(["WARNED", "yellow"]);
+    const allow = computeMemberStatus({ ...base, settings: { ...settings, frozenAccessPolicy: "ALLOW" }, memberships: frozen, overdueCents: 0 });
+    expect(allow.access.result).toBe("ALLOWED");
+  });
+  it("congelada con deuda bloqueada: gana el bloqueo por deuda", () => {
     const s = computeMemberStatus({
-      memberActive: true,
-      memberships: [m("2026-06-01", "2026-07-15", { freezes: [{ startDate: d("2026-06-08"), days: 10 }] })],
-      overdueCents: 0,
-      today,
-      settings,
+      ...base,
+      settings: { ...settings, frozenAccessPolicy: "ALLOW" },
+      memberships: frozen,
+      overdueCents: 100,
+      oldestOverdueDue: d("2026-05-01"),
     });
-    expect([s.state, s.access.result]).toEqual(["FROZEN", "WARNED"]);
+    expect([s.access.result, s.debtBlocked]).toEqual(["DENIED", true]);
   });
   it("dado de baja: denegado", () => {
-    const s = computeMemberStatus({ memberActive: false, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 0, today, settings });
+    const s = computeMemberStatus({ ...base, memberActive: false, memberships: [m("2026-06-01", "2026-06-30")], overdueCents: 0 });
     expect(s.access.result).toBe("DENIED");
   });
 });
 
 describe("registro de ingresos", () => {
-  it("identifica al socio por QR solo dentro de su gimnasio", async () => {
+  it("credencial impresa: identifica al socio solo dentro de su gimnasio (si el gimnasio la habilitó)", async () => {
     const member = await createMember(ctx, { firstName: "Leo", lastName: "QR", dni: "40000001" });
-    const found = await findMemberByQr(ctx, qrPayload(member.qrToken));
+    const printed = { ...ctx, settings: { ...ctx.settings, printedCredentialEnabled: true } };
+    const found = await findMemberByQr(printed, qrPayload(member.qrToken));
     expect(found.id).toBe(member.id);
-    await expect(findMemberByQr(other, qrPayload(member.qrToken))).rejects.toThrow(/no reconocido/);
+    await expect(findMemberByQr({ ...other, settings: { ...other.settings, printedCredentialEnabled: true } }, qrPayload(member.qrToken))).rejects.toThrow(/no reconocido/);
     await expect(findMemberByQr(ctx, "cualquier cosa")).rejects.toThrow(/no es un QR/);
   });
 

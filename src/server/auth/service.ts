@@ -20,7 +20,7 @@ export const passwordSchema = z
   .max(200)
   .refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), "Usá letras y números");
 
-async function isRateLimited(keys: string[]): Promise<boolean> {
+export async function isRateLimited(keys: string[]): Promise<boolean> {
   const since = new Date(Date.now() - ATTEMPT_WINDOW_MS);
   for (const key of keys) {
     const failures = await rawDb.loginAttempt.count({ where: { key, success: false, createdAt: { gte: since } } });

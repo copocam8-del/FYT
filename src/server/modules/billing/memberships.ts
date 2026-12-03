@@ -98,7 +98,7 @@ export async function assignMembership(ctx: ServiceContext, input: AssignMembers
         type: "MEMBERSHIP",
         description: `${plan.name} (${formatDate(startDate)} al ${formatDate(endDate)})`,
         amountCents: priceCents,
-        dueDate: addDays(startDate, plan.graceDays),
+        dueDate: addDays(startDate, plan.graceDays ?? ctx.settings.defaultGraceDays),
         membershipId: membership.id,
       });
     }

@@ -3,8 +3,8 @@ import Link from "next/link";
 import { ChevronRight, MessageCircle } from "lucide-react";
 import { requireMember } from "@/server/auth/guards";
 import { getPortalHome } from "@/server/modules/portal/service";
-import { memberQrSvg } from "@/server/qr";
-import { qrPayload } from "@/server/modules/access/service";
+import { hasPasskey } from "@/server/modules/portal/qr-unlock";
+import { DynamicQr } from "@/components/portal/dynamic-qr";
 import { Avatar } from "@/components/ui/avatar";
 import { calendarDateInTz, formatDate, formatDateTime } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
@@ -22,7 +22,7 @@ const STATUS_STYLE = {
 export default async function MemberHome() {
   const ctx = await requireMember();
   const { member, status, account, lastVisit, notifications } = await getPortalHome(ctx);
-  const qr = await memberQrSvg(qrPayload(member.qrToken));
+  const passkey = ctx.settings.qrBiometricRequired ? await hasPasskey(ctx.userId) : false;
   const money = (c: number) => formatMoney(c / 100, ctx.settings.currency);
   const showPhoto = ctx.settings.memberCanSeePhoto && member.photoId;
   const wa = whatsappLink(ctx.settings.whatsapp, `Hola! Soy ${member.firstName} ${member.lastName}, socio N.º ${member.number}.`);
@@ -41,9 +41,18 @@ export default async function MemberHome() {
           </div>
         </div>
         <div className={cn("px-4 py-2 text-center text-sm font-bold", STATUS_STYLE[status.color])}>{status.label}</div>
+        {status.debtBlocked && (
+          <div className="bg-red-50 px-4 py-3 text-center text-sm text-red-800">
+            Tu acceso está bloqueado por deuda. Debés <strong>{money(account.overdueCents)}</strong>. Al pagar se habilita de inmediato.
+          </div>
+        )}
+        {status.frozenUntil && status.access.result === "DENIED" && (
+          <div className="bg-sky-50 px-4 py-3 text-center text-sm text-sky-900">
+            Tu membresía está congelada hasta el <strong>{formatDate(status.frozenUntil)}</strong>.
+          </div>
+        )}
         <div className="flex flex-col items-center gap-2 bg-white p-5">
-          <div className="size-56 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />
-          <p className="text-center text-xs text-zinc-500">Mostrá este código en recepción para ingresar.</p>
+          <DynamicQr biometricRequired={ctx.settings.qrBiometricRequired} hasPasskey={passkey} />
         </div>
       </section>
 

@@ -191,9 +191,11 @@ export default async function MemberPage({ params, searchParams }: PageProps<"/a
               <Pencil className="size-4" /> Editar
             </LinkButton>
           )}
-          <LinkButton href={`/admin/socios/${id}/credencial`} variant="secondary">
-            <IdCard className="size-4" /> Credencial QR
-          </LinkButton>
+          {ctx.settings.printedCredentialEnabled && (
+            <LinkButton href={`/admin/socios/${id}/credencial`} variant="secondary">
+              <IdCard className="size-4" /> Credencial QR
+            </LinkButton>
+          )}
           {isActive && can("members.manage") && (
             <ReasonDialog
               title="Dar de baja"
@@ -246,7 +248,7 @@ export default async function MemberPage({ params, searchParams }: PageProps<"/a
               )}
             </CardBody>
           </Card>
-          <AccessPortalCard memberId={id} portal={portal} portalStatus={member.portalStatus} canInvite={isActive && can("members.portal")} canRegenerate={can("members.manage")} hasEmail={!!member.email} />
+          <AccessPortalCard memberId={id} portal={portal} portalStatus={member.portalStatus} canInvite={isActive && can("members.portal")} canRegenerate={can("members.manage")} hasEmail={!!member.email} printedCredential={ctx.settings.printedCredentialEnabled} />
           <RecentActivity ctxDb={ctx.db} memberId={id} tz={tz} currency={currency} />
         </div>
       )}
@@ -284,6 +286,7 @@ function AccessPortalCard({
   portalStatus,
   canInvite,
   canRegenerate,
+  printedCredential,
   hasEmail,
 }: {
   memberId: string;
@@ -291,6 +294,7 @@ function AccessPortalCard({
   portalStatus: string;
   canInvite: boolean;
   canRegenerate: boolean;
+  printedCredential: boolean;
   hasEmail: boolean;
 }) {
   return (
@@ -306,11 +310,13 @@ function AccessPortalCard({
         </p>
         {canInvite && !portal?.activated && (hasEmail ? <InviteButton action={inviteMemberAction.bind(null, memberId)} label={portalStatus === "INVITED" ? "Reenviar invitación" : "Invitar al portal"} /> : <p className="text-xs text-amber-700">Cargá un email para poder invitarlo.</p>)}
         <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
-          <LinkButton href={`/admin/socios/${memberId}/credencial`} variant="secondary" size="sm">
-            Ver / imprimir credencial
-          </LinkButton>
+          {printedCredential && (
+            <LinkButton href={`/admin/socios/${memberId}/credencial`} variant="secondary" size="sm">
+              Ver / imprimir credencial
+            </LinkButton>
+          )}
           {canRegenerate && (
-            <ActionButton action={regenerateQrAction.bind(null, memberId)} confirm="¿Generar un QR nuevo? El QR y la credencial actuales dejarán de funcionar.">
+            <ActionButton action={regenerateQrAction.bind(null, memberId)} confirm="¿Generar un QR nuevo? Los códigos anteriores (y la credencial impresa, si la tiene) dejarán de funcionar.">
               Regenerar QR
             </ActionButton>
           )}
@@ -405,7 +411,8 @@ async function AccountTab({ ctx, memberId, today, money, canVoid, canCharge }: {
             <tbody>
               {pending.map((c) => {
                 const overdue = c.dueDate < today;
-                const canLateFee = canCharge && overdue && c.type === "MEMBERSHIP" && !!c.membership?.plan.lateFee;
+                // N3: con el recargo automático activo, no hay botón manual (lo aplica el sistema).
+                const canLateFee = canCharge && !ctx.settings.autoLateFee && overdue && c.type === "MEMBERSHIP" && !!c.membership?.plan.lateFee;
                 return (
                   <Tr key={c.id}>
                     <Td main>{c.description}</Td>

@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { after } from "next/server";
+import { maybeRunTenantJobs } from "@/server/jobs";
 import Link from "next/link";
 import Image from "next/image";
 import { Bell } from "lucide-react";
@@ -19,6 +21,8 @@ export const viewport: Viewport = { themeColor: "#0A0A0A" };
  */
 export default async function MemberLayout({ children }: LayoutProps<"/socio">) {
   const ctx = await requireMember();
+  // Respaldo del cron: tareas del gimnasio (recargos automáticos) como mucho una vez por hora, después de responder.
+  after(() => maybeRunTenantJobs(ctx.tenantId));
   const unread = await ctx.db.notification.count({ where: { memberId: ctx.memberId, readAt: null } });
   const logo = ctx.settings.logoFileId ? `/api/files/logo/${ctx.settings.logoFileId}` : null;
   return (

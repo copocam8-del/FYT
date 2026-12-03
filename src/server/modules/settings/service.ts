@@ -41,15 +41,24 @@ export const identitySchema = z.object({
 });
 
 export const rulesSchema = z.object({
-  debtAccessPolicy: policy,
+  // Acceso
+  debtBlockAfterDays: z.coerce.number().int().min(0, "Mínimo 0").max(120, "Máximo 120"),
   expiredAccessPolicy: policy,
+  frozenAccessPolicy: policy,
   dueSoonDays: z.coerce.number().int().min(0, "Mínimo 0").max(30, "Máximo 30"),
   inactivityDays: z.coerce.number().int().min(7, "Mínimo 7").max(180, "Máximo 180"),
   maxCapacity: z
     .union([z.literal(""), z.coerce.number().int().min(1, "Mínimo 1").max(10000)])
     .optional()
     .transform((v) => (v === "" || v === undefined ? null : v)),
+  // Cobranza
+  defaultGraceDays: z.coerce.number().int().min(0, "Mínimo 0").max(60, "Máximo 60"),
+  autoLateFee: z.boolean(),
+  // Portal y credenciales
   memberCanSeePhoto: z.boolean(),
+  qrBiometricRequired: z.boolean(),
+  printedCredentialEnabled: z.boolean(),
+  // Congelamiento
   freezeMaxDaysPerYear: z.coerce.number().int().min(0).max(365),
   freezeMinDays: z.coerce.number().int().min(1).max(180),
   freezeConditions: opt(1000),

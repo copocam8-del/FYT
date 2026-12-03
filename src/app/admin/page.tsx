@@ -45,6 +45,7 @@ export default async function DashboardPage() {
 
   const d = await getDashboard(ctx);
   const money = (cents: number) => formatMoney(cents / 100, ctx.settings.currency);
+  const totals = d.finance?.totals ?? null;
   const lastCashDiff = d.lastClosedCash?.difference ? toCents(d.lastClosedCash.difference) : 0;
 
   const alerts = [
@@ -102,30 +103,34 @@ export default async function DashboardPage() {
         </section>
       )}
 
-      {showFinance && (
+      {d.finance && (
         <section className="mb-6">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-500">Finanzas</h2>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className={`grid grid-cols-2 gap-3 ${totals ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
             <Stat label="Recaudado hoy" value={money(d.finance.todayCents)} href="/admin/pagos" />
-            <Stat
-              label="Recaudado del mes"
-              value={money(d.finance.monthCents)}
-              hint={pctChange(d.finance.monthCents, d.finance.prevMonthSamePeriodCents) ? `${pctChange(d.finance.monthCents, d.finance.prevMonthSamePeriodCents)} vs. mismo período del mes anterior` : undefined}
-              href="/admin/pagos?periodo=mes"
-            />
-            <Stat label="Gastos del mes" value={money(d.finance.expensesMonthCents)} href="/admin/gastos" />
-            <Stat label="Ganancia estimada" value={money(d.finance.profitMonthCents)} tone={d.finance.profitMonthCents >= 0 ? "good" : "danger"} hint="Cobros − gastos del mes" />
+            {totals && (
+              <>
+                <Stat
+                  label="Recaudado del mes"
+                  value={money(totals.monthCents)}
+                  hint={pctChange(totals.monthCents, totals.prevMonthSamePeriodCents) ? `${pctChange(totals.monthCents, totals.prevMonthSamePeriodCents)} vs. mismo período del mes anterior` : undefined}
+                  href="/admin/pagos?periodo=mes"
+                />
+                <Stat label="Gastos del mes" value={money(totals.expensesMonthCents)} href="/admin/gastos" />
+                <Stat label="Ganancia estimada" value={money(totals.profitMonthCents)} tone={totals.profitMonthCents >= 0 ? "good" : "danger"} hint="Cobros − gastos del mes" />
+              </>
+            )}
             <Stat label="Deuda acumulada" value={money(d.finance.overdueCents)} tone={d.finance.overdueCents ? "danger" : undefined} href="/admin/socios?filtro=debt" />
           </div>
         </section>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {showFinance && (
+        {totals && (
           <Card>
             <CardHeader title="Recaudación diaria" description="Últimos 30 días" />
             <CardBody>
-              <RevenueChart data={d.finance.daily.map((p) => ({ label: dayLabel(p.date), value: p.value }))} currency={ctx.settings.currency} />
+              <RevenueChart data={totals.daily.map((p) => ({ label: dayLabel(p.date), value: p.value }))} currency={ctx.settings.currency} />
             </CardBody>
           </Card>
         )}
@@ -135,7 +140,7 @@ export default async function DashboardPage() {
             <AttendanceChart data={d.attendance.daily.map((p) => ({ label: dayLabel(p.date), value: p.value }))} />
           </CardBody>
         </Card>
-        <Card className={showFinance ? "lg:col-span-2" : undefined}>
+        <Card className={totals ? "lg:col-span-2" : undefined}>
           <CardHeader
             title="Horarios de concurrencia"
             description="Ingresos por hora (últimos 30 días)"

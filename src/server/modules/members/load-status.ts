@@ -1,13 +1,13 @@
 import type { TenantSettings } from "@/generated/prisma/client";
 import type { TenantDb, TenantTx } from "@/server/db/tenant";
 import { todayInTz } from "@/lib/dates";
-import { overdueFromCharges } from "@/server/modules/billing/ledger";
+import { oldestOverdueDue, overdueFromCharges } from "@/server/modules/billing/ledger";
 import { computeMemberStatus, type MembershipLike, type MemberStatus } from "./status";
 
 type Db = TenantDb | TenantTx;
 
 export const membershipStatusInclude = {
-  plan: { select: { name: true, debtAccessPolicy: true } },
+  plan: { select: { name: true } },
   freezes: { select: { startDate: true, days: true } },
 } as const;
 
@@ -16,7 +16,7 @@ type MembershipRow = {
   startDate: Date;
   endDate: Date;
   status: "ACTIVE" | "CANCELLED";
-  plan: { name: string; debtAccessPolicy: MembershipLike["planDebtPolicy"] };
+  plan: { name: string };
   freezes: { startDate: Date; days: number }[];
 };
 
@@ -27,7 +27,6 @@ export function toMembershipLike(m: MembershipRow): MembershipLike {
     endDate: m.endDate,
     status: m.status,
     planName: m.plan.name,
-    planDebtPolicy: m.plan.debtAccessPolicy,
     freezes: m.freezes,
   };
 }
@@ -46,6 +45,7 @@ export function statusFromLoaded(
     memberActive: member.status === "ACTIVE",
     memberships: member.memberships.map(toMembershipLike),
     overdueCents: overdueFromCharges(member.charges, today),
+    oldestOverdueDue: oldestOverdueDue(member.charges, today),
     today,
     settings,
   });

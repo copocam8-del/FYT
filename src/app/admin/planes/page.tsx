@@ -13,7 +13,6 @@ import { savePlanAction } from "./actions";
 
 export const metadata: Metadata = { title: "Planes" };
 
-const POLICY = { ALLOW: "Permite", WARN: "Advierte", DENY: "Bloquea" } as const;
 const decimal = (cents: number) => (cents / 100).toLocaleString("es-AR", { maximumFractionDigits: 2 });
 
 export default async function PlansPage() {
@@ -26,7 +25,7 @@ export default async function PlansPage() {
       <PageHeader
         title="Planes"
         description="Cambiar el precio de un plan no modifica las membresías ya asignadas."
-        actions={<PlanDialog action={savePlanAction.bind(null, null)} trialsEnabled={trials} triggerLabel="Nuevo plan" />}
+        actions={<PlanDialog action={savePlanAction.bind(null, null)} trialsEnabled={trials} triggerLabel="Nuevo plan" defaultGraceDays={ctx.settings.defaultGraceDays} autoLateFee={ctx.settings.autoLateFee} />}
       />
       <Card>
         {plans.length === 0 ? (
@@ -38,8 +37,8 @@ export default async function PlansPage() {
                 <Th>Plan</Th>
                 <Th>Duración</Th>
                 <Th className="text-right">Precio</Th>
-                <Th>Gracia</Th>
-                <Th>Con deuda</Th>
+                <Th>Tolerancia</Th>
+                <Th>Recargo</Th>
                 <Th>Membresías</Th>
                 <Th />
               </tr>
@@ -55,14 +54,16 @@ export default async function PlansPage() {
                   </Td>
                   <Td label="Duración">{durationLabel(p.durationValue, p.durationUnit)}</Td>
                   <Td label="Precio" className="tabular text-right font-semibold">{formatMoney(p.price, ctx.settings.currency)}</Td>
-                  <Td label="Gracia">{p.graceDays ? `${p.graceDays} días` : "—"}</Td>
-                  <Td label="Con deuda">{p.debtAccessPolicy ? POLICY[p.debtAccessPolicy] : "Regla general"}</Td>
+                  <Td label="Tolerancia">{p.graceDays === null ? `${ctx.settings.defaultGraceDays} días (general)` : `${p.graceDays} días`}</Td>
+                  <Td label="Recargo" className="tabular">{p.lateFee ? formatMoney(p.lateFee, ctx.settings.currency) : "—"}</Td>
                   <Td label="Membresías" className="tabular">{p._count.memberships}</Td>
                   <Td className="text-right">
                     <PlanDialog
                       action={savePlanAction.bind(null, p.id)}
                       trialsEnabled={trials}
                       triggerLabel="Editar"
+                      defaultGraceDays={ctx.settings.defaultGraceDays}
+                      autoLateFee={ctx.settings.autoLateFee}
                       initial={{
                         name: p.name,
                         description: p.description ?? "",
@@ -71,7 +72,6 @@ export default async function PlansPage() {
                         durationUnit: p.durationUnit,
                         graceDays: p.graceDays,
                         lateFee: p.lateFee ? decimal(toCents(p.lateFee)) : "",
-                        debtAccessPolicy: p.debtAccessPolicy ?? "",
                         conditions: p.conditions ?? "",
                         isTrial: p.isTrial,
                         active: p.active,

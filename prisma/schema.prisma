@@ -94,6 +94,24 @@ model User {
   authTokens AuthToken[]
   employees  Employee[]
   members    Member[]
+  passkeys   WebAuthnCredential[]
+}
+
+// Llaves de acceso (huella / Face ID) del usuario para desbloquear el QR del portal. Global: pertenecen a la persona.
+model WebAuthnCredential {
+  id           String    @id @default(cuid())
+  userId       String
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      Int       @default(0)
+  transports   String[]
+  deviceName   String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 enum SessionContext {
@@ -113,6 +131,9 @@ model Session {
   lastSeenAt DateTime        @default(now())
   ip         String?
   userAgent  String?
+  // Desafío WebAuthn en curso (registro o verificación de huella) y su vencimiento.
+  webauthnChallenge   String?
+  webauthnChallengeAt DateTime?
 
   user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -178,8 +199,10 @@ model TenantSettings {
   currency       String  @default("ARS")
 
   // Reglas de acceso
-  debtAccessPolicy    DebtAccessPolicy @default(WARN)
+  // Días de deuda vencida tolerados (ingreso con advertencia); pasado ese plazo se bloquea el ingreso.
+  debtBlockAfterDays  Int              @default(10)
   expiredAccessPolicy DebtAccessPolicy @default(DENY)
+  frozenAccessPolicy  DebtAccessPolicy @default(DENY)
   dueSoonDays         Int              @default(5)
   maxCapacity         Int?
 
@@ -192,8 +215,15 @@ model TenantSettings {
   trialDays          Int     @default(0)
   trialDayPassEnabled Boolean @default(false)
 
-  // Portal del socio
-  memberCanSeePhoto Boolean @default(true)
+  // Cobranza
+  defaultGraceDays Int     @default(0)
+  autoLateFee      Boolean @default(false)
+  lastJobsRunAt    DateTime?
+
+  // Portal del socio y credenciales
+  memberCanSeePhoto        Boolean @default(true)
+  qrBiometricRequired      Boolean @default(true)
+  printedCredentialEnabled Boolean @default(false)
   inactivityDays    Int     @default(30)
 
   updatedAt DateTime @updatedAt
@@ -312,6 +342,8 @@ model Member {
   status       MemberStatus @default(ACTIVE)
   photoId      String?
   qrToken      String       @unique
+  // Última ventana de QR dinámico aceptada en recepción (evita reutilizar un código).
+  lastQrWindow Int?
   notes        String?
   userId       String?
   portalStatus PortalStatus @default(NONE)
@@ -394,10 +426,9 @@ model Plan {
   price         Decimal      @db.Decimal(14, 2)
   durationValue Int
   durationUnit  DurationUnit
-  graceDays     Int          @default(0)
+  // null = usa la tolerancia por defecto del gimnasio
+  graceDays     Int?
   lateFee       Decimal?     @db.Decimal(14, 2)
-  // null = usa la regla general del gimnasio
-  debtAccessPolicy DebtAccessPolicy?
   conditions    String?
   isTrial       Boolean      @default(false)
   active        Boolean      @default(true)
@@ -490,6 +521,8 @@ model Charge {
   dueDate      DateTime     @db.Date
   status       ChargeStatus @default(PENDING)
   membershipId String?
+  // Si es un recargo por mora: la cuota que lo originó (como máximo un recargo por cuota, aunque se anule).
+  lateFeeOfChargeId String?
   voidedAt     DateTime?
   voidReason   String?
   createdById  String?
@@ -499,9 +532,12 @@ model Charge {
   tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   member      Member              @relation(fields: [tenantId, memberId], references: [tenantId, id])
   membership  Membership?         @relation(fields: [tenantId, membershipId], references: [tenantId, id])
+  lateFeeOf   Charge?             @relation("LateFee", fields: [tenantId, lateFeeOfChargeId], references: [tenantId, id])
+  lateFees    Charge[]            @relation("LateFee")
   allocations PaymentAllocation[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, lateFeeOfChargeId])
   @@index([tenantId, memberId, status])
   @@index([tenantId, status, dueDate])
 }

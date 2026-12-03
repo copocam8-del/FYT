@@ -29,10 +29,10 @@ describe("dashboard", () => {
   it("las consultas SQL agregadas solo cuentan datos del propio gimnasio", async () => {
     const da = await getDashboard(a);
     const db = await getDashboard(b);
-    expect(da.finance.todayCents).toBe(1_000_000);
-    expect(db.finance.todayCents).toBe(9_900_000);
-    expect(da.finance.daily.reduce((s, p) => s + p.value, 0)).toBe(10_000);
-    expect(db.finance.daily.reduce((s, p) => s + p.value, 0)).toBe(99_000);
+    expect(da.finance!.todayCents).toBe(1_000_000);
+    expect(db.finance!.todayCents).toBe(9_900_000);
+    expect(da.finance!.totals!.daily.reduce((s: number, p) => s + p.value, 0)).toBe(10_000);
+    expect(db.finance!.totals!.daily.reduce((s: number, p) => s + p.value, 0)).toBe(99_000);
     expect(da.attendance.hours.reduce((s, p) => s + p.value, 0)).toBe(0); // socio sin plan: ingreso denegado
     expect(da.members.total).toBe(1);
     expect(da.members.withoutCurrent).toBe(1);

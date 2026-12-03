@@ -11,6 +11,8 @@ export const metadata: Metadata = { title: "Credencial" };
 /** Credencial física con QR para socios sin celular (tamaño tarjeta: 85,6 × 54 mm). */
 export default async function CredentialPage({ params }: PageProps<"/admin/socios/[id]/credencial">) {
   const ctx = await requireStaff("members.view");
+  // N14: la credencial impresa (QR fijo) solo existe si el gimnasio la habilitó.
+  if (!ctx.settings.printedCredentialEnabled) notFound();
   const { id } = await params;
   const member = await ctx.db.member.findUnique({ where: { id } });
   if (!member) notFound();

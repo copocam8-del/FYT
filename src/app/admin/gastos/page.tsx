@@ -24,10 +24,12 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/admin/g
   const sp = (await searchParams) as Record<string, string | undefined>;
   const period = resolvePeriod(sp, ctx.settings.timezone, "mes");
   const where = { date: { gte: period.fromDate, lte: period.toDate } };
+  // N9: los totales por categoría son totales financieros.
+  const showTotals = ctx.permissions.has("finance.totals");
   const [expenses, categories, byCategory, open] = await Promise.all([
     ctx.db.expense.findMany({ where, orderBy: [{ date: "desc" }, { createdAt: "desc" }], include: { category: true }, take: 200 }),
     ctx.db.expenseCategory.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    ctx.db.expense.groupBy({ by: ["categoryId"], where: { ...where, voidedAt: null }, _sum: { amount: true } }),
+    showTotals ? ctx.db.expense.groupBy({ by: ["categoryId"], where: { ...where, voidedAt: null }, _sum: { amount: true } }) : Promise.resolve([]),
     getOpenSession(ctx.db),
   ]);
   const total = byCategory.reduce((s, c) => s + toCents(c._sum.amount), 0);
@@ -41,7 +43,8 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/admin/g
         actions={canManage && <ExpenseDialog action={createExpenseAction} categories={categories} today={toInputDate(todayInTz(ctx.settings.timezone))} cashOpen={!!open} />}
       />
       <PeriodFilter action="/admin/gastos" period={period} />
-      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+      <div className={cn("grid gap-4", showTotals && "lg:grid-cols-[300px_1fr]")}>
+        {showTotals && (
         <Card>
           <CardHeader title="Por categoría" />
           <CardBody>
@@ -66,6 +69,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/admin/g
             </ul>
           </CardBody>
         </Card>
+        )}
         <Card>
           {expenses.length === 0 ? (
             <EmptyState title="No hay gastos en este período" />

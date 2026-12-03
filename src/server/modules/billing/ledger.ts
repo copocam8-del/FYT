@@ -116,6 +116,16 @@ export function overdueFromCharges(charges: { amount: unknown; paidAmount: unkno
   );
 }
 
+/** Vencimiento de la cuota impaga más antigua ya vencida (para la regla de bloqueo por deuda, N1). */
+export function oldestOverdueDue(charges: { amount: unknown; paidAmount: unknown; dueDate: Date }[], today: Date): Date | null {
+  let oldest: Date | null = null;
+  for (const c of charges) {
+    const outstanding = toCents(c.amount as never) - toCents(c.paidAmount as never);
+    if (outstanding > 0 && c.dueDate < today && (!oldest || c.dueDate < oldest)) oldest = c.dueDate;
+  }
+  return oldest;
+}
+
 // ─────────────────────────────────────────────────────────────
 // Cargos
 // ─────────────────────────────────────────────────────────────
@@ -127,6 +137,7 @@ type NewCharge = {
   amountCents: number;
   dueDate: Date;
   membershipId?: string | null;
+  lateFeeOfChargeId?: string | null;
 };
 
 /** Crea un cargo dentro de una transacción ya abierta (y re-imputa el saldo a favor si lo hay). */
@@ -142,6 +153,7 @@ export async function createChargeTx(tx: TenantTx, ctx: ServiceContext, input: N
       amount: centsToDecimalString(input.amountCents),
       dueDate: input.dueDate,
       membershipId: input.membershipId ?? null,
+      lateFeeOfChargeId: input.lateFeeOfChargeId ?? null,
       createdById: ctx.userId,
     },
   });
@@ -176,33 +188,80 @@ export async function createManualCharge(ctx: ServiceContext, input: z.input<typ
   );
 }
 
-/** Aplica el recargo por mora sugerido del plan a una cuota vencida (decisión N3: nunca automático). */
-export async function applyLateFee(ctx: ServiceContext, chargeId: string) {
-  assertCan(ctx, "charges.manage");
-  const charge = await ctx.db.charge.findUnique({
+/**
+ * Recargo por mora de UNA cuota (N3). Como máximo uno por cuota, aunque después se anule
+ * (lo garantiza la restricción única sobre `lateFeeOfChargeId`).
+ * Nunca se llama desde el control de acceso: registrar una asistencia no genera recargos.
+ */
+async function lateFeeTx(tx: TenantTx, ctx: ServiceContext, chargeId: string, today: Date) {
+  const charge = await tx.charge.findUnique({
     where: { id: chargeId },
-    include: { membership: { include: { plan: true } } },
+    include: { membership: { include: { plan: true } }, lateFees: { select: { id: true } } },
   });
   if (!charge) throw new NotFoundError("Cargo no encontrado.");
+  if (charge.type !== "MEMBERSHIP") throw new AppError("El recargo solo se aplica a cuotas de membresía.");
   const fee = charge.membership?.plan.lateFee ? toCents(charge.membership.plan.lateFee) : 0;
   if (!fee) throw new AppError("El plan no tiene recargo por mora configurado.");
   if (charge.status === "PAID" || charge.status === "VOIDED") throw new AppError("La cuota no está pendiente.");
-  const today = todayInTz(ctx.settings.timezone);
   if (charge.dueDate >= today) throw new AppError("La cuota todavía no está vencida.");
-  const existing = await ctx.db.charge.findFirst({
-    where: { membershipId: charge.membershipId, type: "LATE_FEE", status: { not: "VOIDED" } },
+  if (charge.lateFees.length) throw new AppError("Ya se aplicó un recargo a esta cuota.");
+  return createChargeTx(tx, ctx, {
+    memberId: charge.memberId,
+    type: "LATE_FEE",
+    description: `Recargo por mora — ${charge.description}`,
+    amountCents: fee,
+    dueDate: today,
+    membershipId: charge.membershipId,
+    lateFeeOfChargeId: charge.id,
   });
-  if (existing) throw new AppError("Ya se aplicó un recargo a esta cuota.");
-  return ctx.db.$transaction((tx) =>
-    createChargeTx(tx, ctx, {
-      memberId: charge.memberId,
-      type: "LATE_FEE",
-      description: `Recargo por mora — ${charge.description}`,
-      amountCents: fee,
-      dueDate: today,
-      membershipId: charge.membershipId,
-    }),
-  );
+}
+
+function isUniqueViolation(e: unknown) {
+  return typeof e === "object" && e !== null && "code" in e && (e as { code?: string }).code === "P2002";
+}
+
+/** Recargo manual desde la ficha (cuando el gimnasio no usa el recargo automático, o para adelantarlo). */
+export async function applyLateFee(ctx: ServiceContext, chargeId: string) {
+  assertCan(ctx, "charges.manage");
+  const today = todayInTz(ctx.settings.timezone);
+  try {
+    return await ctx.db.$transaction((tx) => lateFeeTx(tx, ctx, chargeId, today));
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new AppError("Ya se aplicó un recargo a esta cuota.");
+    throw e;
+  }
+}
+
+/**
+ * Recargo AUTOMÁTICO (N3, si el gimnasio lo activó): suma el recargo del plan a cada cuota cuyo plazo de pago venció.
+ * Idempotente: se puede correr las veces que haga falta, nunca duplica. Lo ejecutan las tareas diarias
+ * (src/server/jobs.ts), no el control de acceso.
+ */
+export async function applyAutomaticLateFees(ctx: ServiceContext): Promise<number> {
+  if (!ctx.settings.autoLateFee) return 0;
+  const today = todayInTz(ctx.settings.timezone);
+  const due = await ctx.db.charge.findMany({
+    where: {
+      type: "MEMBERSHIP",
+      status: { in: ["PENDING", "PARTIAL"] },
+      dueDate: { lt: today },
+      lateFees: { none: {} },
+      membership: { plan: { lateFee: { gt: 0 } } },
+    },
+    select: { id: true },
+    take: 500,
+  });
+  let applied = 0;
+  for (const c of due) {
+    try {
+      await ctx.db.$transaction((tx) => lateFeeTx(tx, ctx, c.id, today));
+      applied++;
+    } catch (e) {
+      // Otra ejecución lo aplicó primero, o la cuota se pagó mientras tanto: se ignora.
+      if (!(isUniqueViolation(e) || e instanceof AppError)) throw e;
+    }
+  }
+  return applied;
 }
 
 export async function voidCharge(ctx: ServiceContext, chargeId: string, reason: string) {

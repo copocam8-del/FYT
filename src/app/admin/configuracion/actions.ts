@@ -38,12 +38,17 @@ export async function rulesAction(_prev: ActionState, formData: FormData): Promi
     const ctx = await requireStaff("settings.manage");
     const data = formToObject<Record<string, string>>(formData);
     await updateRules(ctx, {
-      debtAccessPolicy: data.debtAccessPolicy as "ALLOW",
+      debtBlockAfterDays: data.debtBlockAfterDays,
       expiredAccessPolicy: data.expiredAccessPolicy as "ALLOW",
+      frozenAccessPolicy: (data.frozenAccessPolicy ?? ctx.settings.frozenAccessPolicy) as "ALLOW",
       dueSoonDays: data.dueSoonDays,
       inactivityDays: data.inactivityDays,
-      maxCapacity: data.maxCapacity ?? "",
+      maxCapacity: data.maxCapacity ?? (ctx.settings.maxCapacity ? String(ctx.settings.maxCapacity) : ""),
+      defaultGraceDays: data.defaultGraceDays,
+      autoLateFee: data.autoLateFee === "on",
       memberCanSeePhoto: data.memberCanSeePhoto === "on",
+      qrBiometricRequired: data.qrBiometricRequired === "on",
+      printedCredentialEnabled: data.printedCredentialEnabled === "on",
       freezeMaxDaysPerYear: data.freezeMaxDaysPerYear ?? ctx.settings.freezeMaxDaysPerYear,
       freezeMinDays: data.freezeMinDays ?? ctx.settings.freezeMinDays,
       freezeConditions: data.freezeConditions ?? ctx.settings.freezeConditions ?? "",
