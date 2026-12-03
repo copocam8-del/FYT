@@ -1,0 +1,85 @@
+# Registro de decisiones — FYT
+
+Cada decisión importante con su motivo y alternativas. Las de **negocio** están marcadas **[REVISAR]**: son las que el dueño del producto tiene que confirmar o cambiar.
+
+---
+
+## Técnicas
+
+### T1. Stack: Next.js 16 + PostgreSQL + Prisma 7 + Tailwind 4
+- **Por qué:** el sugerido en `CLAUDE.md`; un solo proyecto TypeScript para backend y las dos PWA; Server Components evitan exponer datos de más.
+- **Alternativas:** backend separado (NestJS) + SPA — más piezas para mantener sin beneficio en esta etapa.
+
+### T2. Multitenancy: base compartida + `tenantId` + claves foráneas compuestas + cliente Prisma con filtro obligatorio
+- **Por qué:** aislamiento real en el backend en tres capas (sesión → cliente filtrado → restricciones de PostgreSQL). Las claves compuestas `(tenantId, id)` hacen que la base de datos rechace cualquier cruce aunque el código tenga un error.
+- **Alternativas:** una base por gimnasio (aislamiento máximo pero migraciones y costos multiplicados); Row Level Security de PostgreSQL (se puede sumar más adelante como cuarta capa; con Prisma obliga a abrir una transacción por consulta).
+
+### T3. Autenticación propia (sesiones en base de datos)
+- **Por qué:** tres tipos de usuario con contextos distintos (plataforma, personal, socio) y una persona puede estar en varios gimnasios. Una sesión en BD permite revocar al instante (por ejemplo, al suspender un gimnasio o dar de baja a un empleado). Sin costos ni dependencia de terceros.
+- **Alternativas:** Auth.js/NextAuth (pensado para OAuth, poco ajuste a multi-contexto), Clerk/Auth0 (costo por usuario activo; con miles de socios se encarece).
+
+### T4. Identidad global `User` separada de `Employee` y `Member`
+- **Por qué:** la misma persona puede ser socia de un gimnasio y empleada de otro (o de dos gimnasios) con un solo email y contraseña. Si tiene más de un acceso, elige con cuál entrar.
+
+### T5. Dinero en `DECIMAL(14,2)` y modelo cargos / pagos / imputaciones
+- **Por qué:** permite pagos parciales, deudas que combinan cuota + productos (ej. de la sección 13), saldo a favor, anulaciones sin borrar nada y recibos correlativos. El saldo es siempre una cuenta, nunca un número editado a mano.
+- **Alternativas:** un "saldo" guardado en la ficha del socio — más simple pero se desincroniza y no deja trazabilidad.
+
+### T6. Imputación automática FIFO
+- Un pago cancela primero los cargos más antiguos. Si sobra, queda como saldo a favor y se aplica solo al siguiente cargo.
+
+### T7. Archivos privados servidos por la aplicación
+- Fotos y documentos se guardan fuera de `/public` y se entregan por `/api/files/[id]` validando sesión, gimnasio y permiso. Hoy en disco local (`/uploads`); la capa de almacenamiento está abstraída para pasar a S3/R2 en producción.
+
+### T8. Service worker propio en lugar de una librería PWA
+- **Por qué:** las librerías PWA para Next.js suelen ir atrasadas respecto de la versión de Next; el SW necesario es chico (cache de estáticos + página offline). No se cachean datos personales.
+
+### T9. Fechas de calendario como `DATE` y zona horaria por gimnasio
+- Vencimientos y altas no "saltan" de día por husos horarios. "Hoy" se calcula con `TenantSettings.timezone` (por defecto `America/Argentina/Buenos_Aires`).
+
+### T10. Escritura con claves foráneas (sin escrituras anidadas) en el código del gimnasio
+- El cliente de tenant rechaza `create`/`connect` anidados para que ninguna escritura escape al filtro. Es un poco más verboso pero mucho más seguro.
+
+### T11. Lectura de QR: `BarcodeDetector` nativo con alternativa `jsQR`, y soporte de lector USB
+- Los lectores USB funcionan como teclado: la pantalla de acceso mantiene un campo con foco que recibe el código y Enter.
+
+---
+
+## De negocio — [REVISAR]
+
+### N1. [REVISAR] Socio con deuda: por defecto "permitir con advertencia"; membresía vencida: por defecto "restringir"
+- Ambas reglas se cambian en Configuración → Acceso, y cada plan puede tener su propia regla de deuda.
+- "Deuda" = cargos con fecha de vencimiento ya pasada y sin pagar del todo.
+
+### N2. [REVISAR] Tolerancia (`graceDays`) = días para pagar desde el inicio de la membresía
+- Un cargo de cuota vence `inicio + tolerancia`. Antes de eso el socio no figura "con deuda".
+
+### N3. [REVISAR] El recargo por mora NO se aplica automáticamente
+- El plan guarda el recargo sugerido; recepción lo aplica con un botón ("Aplicar recargo"). Así nunca aparece una deuda que el gimnasio no decidió. Se puede automatizar más adelante si el dueño lo prefiere.
+
+### N4. [REVISAR] Renovación: la nueva membresía empieza el día siguiente al vencimiento anterior (si todavía no venció) o hoy (si ya venció)
+- Recepción puede cambiar la fecha de inicio al asignarla.
+
+### N5. [REVISAR] Asignar un plan genera el cargo de la cuota; el cobro es un paso aparte (se puede hacer en la misma pantalla)
+- Así queda registrada la deuda si el socio no paga en el momento.
+
+### N6. [REVISAR] "Próximo a vencer" = 5 días antes del vencimiento (configurable)
+
+### N7. [REVISAR] Socio congelado: se le permite el ingreso con advertencia
+- Al congelar se extiende el vencimiento por los días congelados.
+- Límite por defecto: 30 días por año y mínimo 7 días por congelamiento (configurables).
+
+### N8. [REVISAR] Socio dado de baja: no puede entrar al gimnasio ni al portal; conserva todo su historial y se puede reactivar.
+
+### N9. [REVISAR] El rol "Administrador" tiene todos los permisos excepto administrar personal/roles y ver la auditoría (reservados al Dueño)
+
+### N10. [REVISAR] Los pagos en efectivo requieren una caja abierta; los demás medios (transferencia, tarjeta, Mercado Pago) no
+- Si hay caja abierta, todos los cobros quedan asociados a esa caja para el reporte del turno, pero solo el efectivo cuenta para el arqueo.
+
+### N11. [REVISAR] Salida del gimnasio (si el seguimiento está activo): se registra escaneando de nuevo el QR
+- Las entradas sin salida se cierran solas en el reporte (marcadas como "salida no registrada") y un usuario autorizado puede corregirlas.
+
+### N12. [REVISAR] El socio ve su propia foto en el portal (configurable por gimnasio)
+
+### N13. [REVISAR] Un único gimnasio por cuenta de dueño en el alta desde la plataforma
+- Si un dueño tiene dos gimnasios, hoy se dan de alta como dos clientes (puede usar el mismo email). Las sucursales quedan para la segunda etapa.
