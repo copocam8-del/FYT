@@ -139,3 +139,28 @@ export function ageOn(birthDate: Date, on: Date): number {
 export function startOfMonth(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
+
+/** Convierte "YYYY-MM-DDTHH:mm" (input datetime-local) en la zona del gimnasio a un instante UTC. */
+export function parseLocalDateTime(value: string, timeZone: string): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(value.trim());
+  if (!m) return null;
+  const day = parseCalendarDate(m[1]);
+  if (!day) return null;
+  const h = Number(m[2]);
+  const min = Number(m[3]);
+  if (h > 23 || min > 59) return null;
+  return new Date(startOfDayInTz(day, timeZone).getTime() + (h * 60 + min) * 60_000);
+}
+
+/** Formatea un instante como "YYYY-MM-DDTHH:mm" en la zona del gimnasio (para inputs datetime-local). */
+export function toInputDateTime(instant: Date, timeZone: string): string {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(instant)
+    .reduce<Record<string, string>>((acc, x) => ({ ...acc, [x.type]: x.value }), {});
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** Instante de hace N días (para filtros "últimos N días"). */
+export function instantDaysAgo(days: number, from: Date = new Date()): Date {
+  return new Date(from.getTime() - days * DAY_MS);
+}

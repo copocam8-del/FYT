@@ -21,7 +21,7 @@ import { assignMembership } from "../src/server/modules/billing/memberships";
 import { createManualCharge, registerPayment } from "../src/server/modules/billing/ledger";
 import { createExpense, openCash } from "../src/server/modules/cash/service";
 import { createRoutine } from "../src/server/modules/routines/service";
-import { addDays, startOfDayInTz, todayInTz, toInputDate } from "../src/lib/dates";
+import { addDays, addMonths, startOfDayInTz, todayInTz, toInputDate } from "../src/lib/dates";
 
 const PASSWORD = "Demo1234";
 
@@ -131,10 +131,10 @@ async function seedGym(opts: {
     else start = addDays(today, -Math.floor(rand() * 20));
 
     // Una membresía anterior pagada (historial)
-    const prevStart = addDays(start, -(plan.durationUnit === "MONTH" ? 30 * plan.durationValue : 14));
-    await assignMembership(ctx, { memberId: member.id, planId: plan.id, startDate: toInputDate(prevStart) }).catch(() => null);
+    const prevStart = plan.durationUnit === "MONTH" ? addMonths(start, -plan.durationValue) : addDays(start, -7 * plan.durationValue);
+    await assignMembership(ctx, { memberId: member.id, planId: plan.id, startDate: toInputDate(prevStart) });
     await registerPayment(ctx, { memberId: member.id, amountCents: Math.round(Number(plan.price) * 100), methodId: pick([transfer, mp]).id });
-    await assignMembership(ctx, { memberId: member.id, planId: plan.id, startDate: toInputDate(start) }).catch(() => null);
+    await assignMembership(ctx, { memberId: member.id, planId: plan.id, startDate: toInputDate(start) });
 
     const debtor = profile >= 0.32 && profile < 0.45;
     if (!debtor) {

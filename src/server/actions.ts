@@ -43,11 +43,14 @@ export async function runAction<T>(fn: () => Promise<ActionState<T> | void>): Pr
   }
 }
 
-/** Convierte FormData en un objeto plano (strings), ignorando archivos. */
-export function formToObject(formData: FormData): Record<string, string> {
+/**
+ * Convierte FormData en un objeto plano (strings), ignorando archivos.
+ * El tipo de salida es el que espera el servicio: la validación real la hace su esquema Zod.
+ */
+export function formToObject<T = Record<string, string>>(formData: FormData): T {
   const obj: Record<string, string> = {};
   for (const [key, value] of formData.entries()) {
     if (typeof value === "string" && !key.startsWith("$ACTION")) obj[key] = value;
   }
-  return obj;
+  return obj as T;
 }

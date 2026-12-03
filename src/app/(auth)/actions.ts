@@ -21,7 +21,7 @@ async function setSessionCookie(token: string, maxAgeDays: number) {
   (await cookies()).set(SESSION_COOKIE, token, { ...COOKIE_BASE, maxAge: maxAgeDays * 24 * 60 * 60 });
 }
 
-export function homeFor(option: AccessOption): string {
+function homeFor(option: AccessOption): string {
   return option.kind === "PLATFORM" ? "/plataforma" : option.kind === "STAFF" ? "/admin" : "/socio";
 }
 

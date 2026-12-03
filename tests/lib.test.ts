@@ -42,3 +42,13 @@ describe("fechas", () => {
     expect(diffDays(parseCalendarDate("2026-01-01")!, parseCalendarDate("2026-01-11")!)).toBe(10);
   });
 });
+
+describe("fecha y hora local", () => {
+  it("convierte datetime-local de la zona del gimnasio a UTC y vuelve", async () => {
+    const { parseLocalDateTime, toInputDateTime } = await import("@/lib/dates");
+    const tz = "America/Argentina/Buenos_Aires";
+    const instant = parseLocalDateTime("2026-05-10T21:30", tz)!;
+    expect(instant.toISOString()).toBe("2026-05-11T00:30:00.000Z");
+    expect(toInputDateTime(instant, tz)).toBe("2026-05-10T21:30");
+  });
+});
