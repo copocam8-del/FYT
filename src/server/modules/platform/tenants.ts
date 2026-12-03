@@ -4,6 +4,10 @@ import { rawDb } from "@/server/db/raw";
 import { DEFAULT_ROLES } from "@/server/auth/permissions";
 import { hashPassword } from "@/server/auth/crypto";
 import { DEFAULT_EXERCISES } from "@/server/modules/routines/default-exercises";
+import { createAuthToken } from "@/server/auth/service";
+import { appUrl, isEmailConfigured, sendEmail } from "@/server/email";
+import { ValidationError } from "@/server/errors";
+import { AVAILABLE_MODULES } from "@/config/modules";
 
 export const DEFAULT_PAYMENT_METHODS = [
   { name: "Efectivo", isCash: true },
@@ -96,5 +100,64 @@ export async function provisionTenant(input: ProvisionTenantInput) {
     });
 
     return { tenant, owner, user, needsInvite: !user.passwordHash };
+  });
+}
+
+// ─────────────────────────────────────────────────────────────
+// Administración central (dueño del software). Opera con rawDb porque abarca a todos los gimnasios:
+// cada función recibe el id del gimnasio explícitamente y solo la llaman rutas protegidas por requirePlatformAdmin.
+// ─────────────────────────────────────────────────────────────
+
+export async function listTenantsForPlatform() {
+  const tenants = await rawDb.tenant.findMany({
+    orderBy: { createdAt: "desc" },
+    include: { settings: { select: { displayName: true } }, _count: { select: { members: { where: { status: "ACTIVE" } }, employees: { where: { active: true } } } } },
+  });
+  const lastActivity = await rawDb.accessLog.groupBy({ by: ["tenantId"], _max: { checkInAt: true } });
+  return tenants.map((t) => ({ ...t, lastCheckIn: lastActivity.find((a) => a.tenantId === t.id)?._max.checkInAt ?? null }));
+}
+
+export async function createTenantFromPlatform(adminUserId: string, input: ProvisionTenantInput) {
+  const data = provisionTenantSchema.parse({ ...input, ownerPassword: undefined });
+  if (await rawDb.tenant.findUnique({ where: { slug: data.slug } })) {
+    throw new ValidationError("Ese identificador ya está en uso.", { slug: ["En uso"] });
+  }
+  const available = new Set<string>(AVAILABLE_MODULES.map((m) => m.key));
+  const result = await provisionTenant({ ...data, modules: (data.modules ?? []).filter((m) => available.has(m)) });
+  await rawDb.auditLog.updateMany({ where: { tenantId: result.tenant.id, action: "tenant.create" }, data: { userId: adminUserId } });
+  let link = appUrl("/login");
+  if (result.needsInvite) {
+    link = appUrl(`/activar/${await createAuthToken(result.user.id, "INVITE")}`);
+    await sendEmail({
+      to: result.user.email,
+      subject: `Tu gimnasio ${data.name} ya está listo`,
+      text: `Hola ${data.ownerFirstName},\n\nYa podés empezar a usar el sistema para ${data.name}. Creá tu contraseña acá (vence en 7 días):\n${link}`,
+    });
+  } else {
+    await sendEmail({ to: result.user.email, subject: `Tu gimnasio ${data.name} ya está listo`, text: `Hola ${data.ownerFirstName}, ya podés gestionar ${data.name} entrando con tu cuenta en ${link}` });
+  }
+  return { tenant: result.tenant, link, emailSent: isEmailConfigured() };
+}
+
+export async function setTenantStatus(adminUserId: string, tenantId: string, status: "ACTIVE" | "SUSPENDED") {
+  const tenant = await rawDb.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  if (tenant.status === status) return;
+  await rawDb.$transaction(async (tx) => {
+    await tx.tenant.update({ where: { id: tenantId }, data: { status } });
+    await tx.auditLog.create({ data: { tenantId, userId: adminUserId, action: status === "SUSPENDED" ? "tenant.suspend" : "tenant.activate", entity: "Tenant", entityId: tenantId } });
+    // Suspender corta las sesiones abiertas del gimnasio (personal y socios). Los datos se conservan.
+    if (status === "SUSPENDED") await tx.session.deleteMany({ where: { tenantId } });
+  });
+}
+
+export async function setTenantModulesFromPlatform(adminUserId: string, tenantId: string, requested: string[]) {
+  const available = new Set<string>(AVAILABLE_MODULES.map((m) => m.key));
+  const next = [...new Set(requested.filter((k) => available.has(k)))] as ModuleKey[];
+  if (next.includes("CAPACITY") && !next.includes("EXIT_TRACKING")) next.push("EXIT_TRACKING");
+  const tenant = await rawDb.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  const final = [...tenant.enabledModules.filter((k) => !available.has(k)), ...next];
+  await rawDb.$transaction(async (tx) => {
+    await tx.tenant.update({ where: { id: tenantId }, data: { enabledModules: final } });
+    await tx.auditLog.create({ data: { tenantId, userId: adminUserId, action: "modules.update", entity: "Tenant", entityId: tenantId, before: tenant.enabledModules, after: final } });
   });
 }
