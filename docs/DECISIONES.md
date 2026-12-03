@@ -50,6 +50,26 @@ Cada decisión importante con su motivo y alternativas. Las de **negocio** está
 ### T13. Server Actions como API interna
 - Formularios con Server Actions (`useActionState`) que llaman a los servicios de `src/server/modules`. Cada acción valida sesión y permiso en el servidor. Las acciones aceptan hasta 6 MB para subir fotos.
 
+### T14. Consultas SQL crudas solo para agregaciones, siempre con `"tenantId"` explícito
+- **Por qué:** las series diarias y la distribución horaria del dashboard y de asistencias se agrupan por día y por hora en la zona horaria del gimnasio, algo que Prisma no hace bien. El cliente con filtro de tenant no puede inyectar el filtro en SQL crudo, así que cada consulta lo incluye a mano y hay un test (`tests/dashboard.test.ts`) que verifica que no se mezclan datos.
+- **Regla:** no usar SQL crudo para nada que no sea lectura agregada.
+
+### T15. Exportaciones en CSV compatible con Excel
+- **Por qué:** CSV con `;` y BOM UTF-8 abre directo en Excel en español (acentos y decimales con coma) sin sumar una librería pesada de `.xlsx`.
+- **Alternativa:** generar `.xlsx` real (librería `exceljs`) si algún cliente lo necesita.
+
+### T16. Recibos y credenciales imprimibles desde el navegador (HTML + `window.print`)
+- **Por qué:** "Imprimir / Guardar como PDF" funciona en cualquier dispositivo sin generar PDFs en el servidor. El recibo es un comprobante interno, NO una factura electrónica (AFIP/ARCA queda para una etapa posterior).
+
+### T17. Rutinas: editar reemplaza los días y ejercicios; el historial queda en la auditoría
+- **Por qué:** simplifica el editor (se guarda la rutina completa). La versión anterior queda como foto en la auditoría (antes/después). Al asignar una rutina nueva, la anterior se archiva (no se borra).
+
+### T18. Desactivar personal corta su sesión solo en ese gimnasio
+- Se borran las sesiones del panel de ese gimnasio; si la persona es socia u opera otro gimnasio, esos accesos siguen. El contexto de permisos se recalcula en cada request, así que un cambio de rol se aplica al instante.
+
+### T19. El editor de roles muestra solo los permisos de funciones que existen
+- Los permisos de módulos futuros (inventario, CRM, etc.) siguen en el catálogo y en los roles por defecto, pero no se muestran ni se pueden quitar desde la pantalla, para no exponer funciones que todavía no existen (regla 30).
+
 ---
 
 ## De negocio — [REVISAR]
@@ -90,3 +110,24 @@ Cada decisión importante con su motivo y alternativas. Las de **negocio** está
 
 ### N13. [REVISAR] Un único gimnasio por cuenta de dueño en el alta desde la plataforma
 - Si un dueño tiene dos gimnasios, hoy se dan de alta como dos clientes (puede usar el mismo email). Las sucursales quedan para la segunda etapa.
+
+### N14. [REVISAR] El portal del socio muestra su QR como credencial digital
+- El socio entra mostrando el QR desde el celular (o la credencial impresa). Si alguien comparte su QR, la foto en recepción permite detectarlo. Se puede regenerar el QR desde la ficha.
+
+### N15. [REVISAR] "Socio inactivo" (alerta de abandono) = con plan vigente y sin ingresos en 30 días (configurable)
+
+### N16. [REVISAR] El dashboard compara la recaudación del mes contra el MISMO tramo del mes anterior
+- Ej.: del 1 al 3 de diciembre contra del 1 al 3 de noviembre. Comparar contra el mes anterior completo daría siempre "abajo" a principio de mes.
+
+### N17. [REVISAR] La ganancia estimada del mes = cobros − gastos registrados
+- No incluye sueldos si no se cargan como gasto, ni impuestos. Es una referencia, no un balance contable.
+
+### N18. [REVISAR] Suspender un gimnasio (plataforma) bloquea a su personal y a sus socios, sin borrar datos
+- Pensado para falta de pago del abono. Al reactivarlo todo vuelve como estaba.
+
+### N19. [REVISAR] Textos legales provisorios
+- `/legal/terminos` y `/legal/privacidad` tienen un texto base (Ley 25.326). Los tiene que revisar un abogado antes de usar el producto con clientes reales. El gimnasio figura como responsable de los datos y la plataforma como encargada del tratamiento.
+
+### N20. [REVISAR] El socio no puede editar sus datos desde el portal
+- Los cambios se piden en recepción, para que la ficha (DNI, foto, contacto de emergencia) sea siempre la validada por el gimnasio. Solo puede cambiar su contraseña.
+
