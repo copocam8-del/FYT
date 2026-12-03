@@ -36,7 +36,8 @@ Aplicá estos cambios, actualizá `DECISIONES.md` (marcá cada una como **[CONFI
 
 ### N14. QR que no se pueda compartir
 - Reemplazá el QR fijo del portal por un **QR dinámico** que se renueva cada ~30 segundos (código firmado y con vencimiento, tipo TOTP). Recepción rechaza los códigos vencidos o reutilizados. Una captura de pantalla deja de servir.
-- Agregá como opción del gimnasio **"Pedir huella / Face ID para mostrar el QR"**, con WebAuthn (passkeys) desde la PWA. El socio registra su biometría una vez desde el portal y después la necesita para ver el QR. Si el dispositivo no lo soporta, se usa la contraseña del portal.
+- **Huella / Face ID para mostrar el QR, activado por defecto**, con WebAuthn (passkeys) desde la PWA. El socio registra su biometría una vez desde el portal. Si el dispositivo no lo soporta, se usa la contraseña del portal. El gimnasio puede desactivarlo desde Configuración, pero viene encendido.
+- **Experiencia del socio (clave):** abre la app → pone la huella o Face ID → aparece el QR. Nada más. El QR se renueva en segundo plano sin que el socio lo note: sin parpadeos, sin cuenta regresiva visible, sin saltos de pantalla ni recargas (reemplazá la imagen de forma suave, generando el siguiente código antes de que venza el actual). Mientras la pantalla siga abierta no vuelve a pedir la huella.
 - La **credencial física** (para socios sin celular) sigue existiendo, pero como opción que el gimnasio activa o no, porque un QR impreso es estático. Anotá ese riesgo en DECISIONES.
 - La búsqueda por nombre o DNI en recepción se mantiene como alternativa.
 
