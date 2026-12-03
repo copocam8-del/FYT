@@ -149,11 +149,21 @@ async function seedGym(opts: {
   }
 
   // Fechar los pagos en el último mes (los servicios los registran "ahora").
-  const payments = await ctx.db.payment.findMany({ orderBy: { createdAt: "asc" } });
+  // Cada pago se fecha entre 0 y 3 días después del inicio de la membresía que cancela.
+  const payments = await ctx.db.payment.findMany({
+    orderBy: { createdAt: "asc" },
+    include: { allocations: { take: 1, include: { charge: { include: { membership: { select: { startDate: true } } } } } } },
+  });
   for (const p of payments) {
-    const daysAgo = Math.floor(rand() * 30);
-    const paidAt = new Date(startOfDayInTz(addDays(today, -daysAgo), tz).getTime() + (9 + Math.floor(rand() * 12)) * 3_600_000);
+    const start = p.allocations[0]?.charge.membership?.startDate ?? addDays(today, -Math.floor(rand() * 30));
+    const paidAt = new Date(startOfDayInTz(addDays(start, Math.floor(rand() * 4)), tz).getTime() + (9 + Math.floor(rand() * 12)) * 3_600_000);
     if (paidAt < new Date()) await rawDb.payment.update({ where: { id: p.id }, data: { paidAt } });
+  }
+  // Los cargos de membresía se fechan al inicio de su membresía (para que la cuenta corriente sea coherente).
+  const charges = await ctx.db.charge.findMany({ where: { membershipId: { not: null } }, include: { membership: { select: { startDate: true } } } });
+  for (const c of charges) {
+    const createdAt = startOfDayInTz(c.membership!.startDate, tz);
+    if (createdAt < new Date()) await rawDb.charge.update({ where: { id: c.id }, data: { createdAt } });
   }
 
   // Asistencias de los últimos 45 días con horarios realistas (picos 8-10 y 18-21 h).

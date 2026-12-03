@@ -13,6 +13,8 @@ import { formatDateTime } from "@/lib/dates";
 
 export const metadata: Metadata = { title: "Inicio" };
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 function pctChange(current: number, previous: number): string | null {
   if (!previous) return null;
   const pct = Math.round(((current - previous) / previous) * 100);
@@ -46,10 +48,10 @@ export default async function DashboardPage() {
   const lastCashDiff = d.lastClosedCash?.difference ? toCents(d.lastClosedCash.difference) : 0;
 
   const alerts = [
-    showMembers && d.members.debtors > 0 && { icon: AlertTriangle, tone: "text-red-600", text: `${d.members.debtors} socios con deuda vencida`, href: "/admin/socios?filtro=debt" },
-    showMembers && d.members.expiring > 0 && { icon: CalendarClock, tone: "text-amber-600", text: `${d.members.expiring} membresías vencen en los próximos ${ctx.settings.dueSoonDays} días`, href: "/admin/socios?filtro=expiring" },
-    showMembers && d.members.inactive > 0 && { icon: UserX, tone: "text-amber-600", text: `${d.members.inactive} socios con plan vigente no vienen hace ${ctx.settings.inactivityDays}+ días`, href: "/admin/asistencias?vista=inactivos" },
-    showMembers && d.members.noPhoto > 0 && { icon: Camera, tone: "text-zinc-600", text: `${d.members.noPhoto} socios sin foto`, href: "/admin/socios?filtro=active" },
+    showMembers && d.members.debtors > 0 && { icon: AlertTriangle, tone: "text-red-600", text: `${plural(d.members.debtors, "socio", "socios")} con deuda vencida`, href: "/admin/socios?filtro=debt" },
+    showMembers && d.members.expiring > 0 && { icon: CalendarClock, tone: "text-amber-600", text: `${plural(d.members.expiring, "membresía vence", "membresías vencen")} en los próximos ${ctx.settings.dueSoonDays} días`, href: "/admin/socios?filtro=expiring" },
+    showMembers && d.members.inactive > 0 && { icon: UserX, tone: "text-amber-600", text: `${plural(d.members.inactive, "socio con plan vigente no viene", "socios con plan vigente no vienen")} hace ${ctx.settings.inactivityDays}+ días`, href: "/admin/asistencias?vista=inactivos" },
+    showMembers && d.members.noPhoto > 0 && { icon: Camera, tone: "text-zinc-600", text: `${plural(d.members.noPhoto, "socio", "socios")} sin foto`, href: "/admin/socios?filtro=active" },
     showFinance && lastCashDiff !== 0 && { icon: Wallet, tone: "text-red-600", text: `La última caja cerró con diferencia de ${money(lastCashDiff)} (${formatDateTime(d.lastClosedCash!.closedAt, ctx.settings.timezone)})`, href: `/admin/caja/${d.lastClosedCash!.id}` },
   ].filter(Boolean) as { icon: typeof AlertTriangle; tone: string; text: string; href: string }[];
 

@@ -454,7 +454,7 @@ async function AccountTab({ ctx, memberId, today, money, canVoid, canCharge }: {
             <tbody>
               {lines.map((l) => (
                 <Tr key={`${l.kind}-${l.id}`} className={cn(l.voided && "text-zinc-400")}>
-                  <Td label="Fecha" className="tabular">{formatDateTime(l.date, tz)}</Td>
+                  <Td label="Fecha" className="tabular whitespace-nowrap">{formatDateTime(l.date, tz)}</Td>
                   <Td main className={cn(l.voided && "line-through")}>
                     {l.description}
                     {l.voided && <Badge className="ml-2">Anulado</Badge>}

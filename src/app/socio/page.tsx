@@ -96,7 +96,7 @@ function Tile({ label, value, hint, href, tone }: { label: string; value: string
       <span className="flex items-center justify-between text-xs font-medium text-zinc-500">
         {label} <ChevronRight className="size-3.5" />
       </span>
-      <span className={cn("mt-1 truncate font-display text-lg font-bold leading-tight", tone === "danger" && "text-red-600")}>{value}</span>
+      <span className={cn("mt-1 line-clamp-2 break-words font-display text-lg font-bold leading-tight", tone === "danger" && "text-red-600")}>{value}</span>
       {hint && <span className={cn("text-xs", tone === "danger" ? "text-red-600" : "text-zinc-500")}>{hint}</span>}
     </Link>
   );

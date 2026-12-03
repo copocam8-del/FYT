@@ -155,8 +155,8 @@ export function RoutineEditor({
               </div>
               <div className="divide-y divide-zinc-100">
                 {day.items.map((it, ii) => (
-                  <div key={it.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(180px,2fr)_70px_90px_100px_90px_auto] sm:items-end">
-                    <label className="text-xs text-zinc-500">
+                  <div key={it.key} className="grid grid-cols-4 items-end gap-2 px-4 py-3 sm:grid-cols-[minmax(180px,2fr)_70px_90px_100px_90px_auto]">
+                    <label className="col-span-4 text-xs text-zinc-500 sm:col-span-1">
                       Ejercicio
                       <Select value={it.exerciseId} onChange={(e) => updateItem(di, ii, { exerciseId: e.target.value })} className="mt-1">
                         <option value="">Elegí…</option>
@@ -184,10 +184,10 @@ export function RoutineEditor({
                       <Input value={it.weight} onChange={(e) => updateItem(di, ii, { weight: e.target.value })} className="mt-1" placeholder="20 kg" />
                     </label>
                     <label className="text-xs text-zinc-500">
-                      Desc. (seg)
+                      Desc. (s)
                       <Input value={it.restSeconds} onChange={(e) => updateItem(di, ii, { restSeconds: e.target.value.replace(/\D/g, "") })} inputMode="numeric" className="mt-1" />
                     </label>
-                    <div className="flex gap-1">
+                    <div className="col-span-4 flex justify-end gap-1 sm:col-span-1">
                       <Button type="button" variant="ghost" size="sm" onClick={() => updateDay(di, { items: move(day.items, ii, -1) })} disabled={ii === 0} aria-label="Subir">
                         <ArrowUp className="size-4" />
                       </Button>
@@ -198,7 +198,7 @@ export function RoutineEditor({
                         <Trash2 className="size-4" />
                       </Button>
                     </div>
-                    <Input value={it.notes} onChange={(e) => updateItem(di, ii, { notes: e.target.value })} placeholder="Observaciones (opcional)" className="sm:col-span-6" />
+                    <Input value={it.notes} onChange={(e) => updateItem(di, ii, { notes: e.target.value })} placeholder="Observaciones (opcional)" className="col-span-4 sm:col-span-6" />
                   </div>
                 ))}
               </div>
